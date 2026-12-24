@@ -46,3 +46,7 @@ TODO は変更のたびに自動で保存されます。TODO の追加・編集�
 ## 動作確認
 
 Chromium で確認しています。Firefox、Safari、スマホの実機では確認していません。
+
+## ライセンス
+
+[MIT License](LICENSE)
