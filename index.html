@@ -1,0 +1,1850 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>TODO</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f5f3;
+  --surface: #ffffff;
+  --text: #22252a;
+  --muted: #5b6068;
+  --line: #d9dad7;
+  --control: #868b92;
+  --accent: #1f5f8b;
+  --on-accent: #ffffff;
+  --danger: #a82a1f;
+  --today: #7d4e00;
+  --danger-bg: #fbeeec;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17191c;
+    --surface: #202327;
+    --text: #e4e6e8;
+    --muted: #a5abb3;
+    --line: #363a40;
+    --control: #7a818a;
+    --accent: #8fc1e3;
+    --on-accent: #14202a;
+    --danger: #f2998f;
+    --today: #e6bd6a;
+    --danger-bg: #3a2421;
+  }
+}
+/* カテゴリの色。文字と背景のコントラスト比は、どの組も 4.5:1 以上 */
+[data-color="blue"] { --tag-text: #1d4f91; --tag-bg: #e3ecf9; }
+[data-color="green"] { --tag-text: #2a6127; --tag-bg: #e2f2df; }
+[data-color="purple"] { --tag-text: #633a96; --tag-bg: #efe6fa; }
+[data-color="brown"] { --tag-text: #6f4518; --tag-bg: #f5e8da; }
+[data-color="sky"] { --tag-text: #0b5a78; --tag-bg: #d5f0fa; }
+[data-color="pink"] { --tag-text: #96286a; --tag-bg: #fbe4f1; }
+[data-color="olive"] { --tag-text: #56580f; --tag-bg: #f0f1cc; }
+[data-color="teal"] { --tag-text: #0d5f57; --tag-bg: #d3f1ec; }
+[data-color="gray"] { --tag-text: #4a4f57; --tag-bg: #e9ebee; }
+@media (prefers-color-scheme: dark) {
+  [data-color="blue"] { --tag-text: #a9c9f7; --tag-bg: #1f3250; }
+  [data-color="green"] { --tag-text: #a8d8a0; --tag-bg: #213b1f; }
+  [data-color="purple"] { --tag-text: #d0b7f3; --tag-bg: #382650; }
+  [data-color="brown"] { --tag-text: #e6bf94; --tag-bg: #44301b; }
+  [data-color="sky"] { --tag-text: #93d6ee; --tag-bg: #123a48; }
+  [data-color="pink"] { --tag-text: #f3aed5; --tag-bg: #4a2039; }
+  [data-color="olive"] { --tag-text: #d5d78a; --tag-bg: #393a16; }
+  [data-color="teal"] { --tag-text: #8bdacd; --tag-bg: #133b36; }
+  [data-color="gray"] { --tag-text: #c9ced6; --tag-bg: #363b43; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding: 16px 0 96px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+}
+.page { max-width: 760px; margin: 0 auto; padding: 20px 16px 112px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+h1 { font-size: 1.375rem; line-height: 1.3; margin: 0; }
+h2 { font-size: 1rem; margin: 0; }
+p { margin: 0; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+input, select, textarea, button { font: inherit; color: inherit; }
+input[type="text"], input[type="search"], input[type="date"], select, textarea {
+  display: block; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
+  background: var(--surface); border: 1px solid var(--control); border-radius: 4px;
+}
+input[type="date"], select { height: 46px; }
+textarea { min-height: 88px; resize: vertical; }
+[aria-invalid="true"] { border-color: var(--danger) !important; }
+button {
+  min-height: 44px; padding: 6px 14px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--control); border-radius: 4px;
+}
+button:hover:not(:disabled) { border-color: var(--text); }
+button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.field { display: block; min-width: 0; }
+.field > span { display: block; font-size: .875rem; color: var(--muted); }
+.error { color: var(--danger); font-size: .875rem; }
+
+.add { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
+.fields .wide { grid-column: 1 / -1; }
+
+.notice {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  margin-bottom: 12px; padding: 10px 12px;
+  background: var(--danger-bg); border: 1px solid var(--danger); border-radius: 4px;
+}
+.notice p { overflow-wrap: anywhere; min-width: 0; }
+.notice button { flex: none; }
+
+.tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 20px 0 16px; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.segments { display: flex; border: 1px solid var(--control); border-radius: 4px; background: var(--surface); }
+.segments label { flex: 1; position: relative; cursor: pointer; }
+.segments label + label { border-left: 1px solid var(--control); }
+.segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.segments span { display: block; padding: 8px 6px; min-height: 42px; text-align: center; }
+.segments input:checked + span { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.segments input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
+.message { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+.message:not(:empty) { margin-bottom: 8px; }
+.list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.item + .item { border-top: 1px solid var(--line); }
+.view { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; padding: 12px 14px; }
+.view > input { width: 20px; height: 20px; margin: 3px 0 0; accent-color: var(--accent); cursor: pointer; }
+.title { font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
+.meta { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: .875rem; color: var(--muted); }
+.meta .high { color: var(--text); font-weight: 700; }
+.meta .overdue { color: var(--danger); font-weight: 700; }
+.meta .today { color: var(--today); font-weight: 700; }
+.memo { margin-top: 4px; font-size: .9375rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { grid-column: 2; display: flex; gap: 8px; margin-top: 6px; }
+.item.done .title { font-weight: 400; color: var(--muted); text-decoration: line-through; }
+.item.done .memo { color: var(--muted); }
+.edit { padding: 14px; }
+.edit .buttons, .category-list .buttons { display: flex; gap: 8px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.tag {
+  max-width: 100%; padding: 1px 8px; font-size: .8125rem; overflow-wrap: anywhere;
+  color: var(--tag-text); background: var(--tag-bg); border: 1px solid var(--tag-text); border-radius: 4px;
+}
+.picker legend { padding: 0; font-size: .875rem; color: var(--muted); }
+.options { display: flex; flex-wrap: wrap; gap: 8px; }
+.option {
+  display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 6px 12px 6px 10px; cursor: pointer;
+  color: var(--tag-text); background: var(--tag-bg); border: 1px solid var(--tag-text); border-radius: 4px;
+}
+.option input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--tag-text); cursor: pointer; }
+.option span { min-width: 0; overflow-wrap: anywhere; }
+.hint { font-size: .875rem; color: var(--muted); }
+.categories { margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.categories summary { padding: 9px 14px; cursor: pointer; }
+.categories-body { padding: 4px 14px 14px; }
+.category-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.category-form .field { flex: 1 1 180px; }
+.category-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.category-list > li { padding: 8px 0; border-top: 1px solid var(--line); }
+.category-list form { display: grid; gap: 10px; }
+.category-view { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.category-view p { flex: 1 1 140px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.empty { padding: 28px 14px; text-align: center; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+
+.backup { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
+.backup p { font-size: .875rem; color: var(--muted); margin: 2px 0 10px; }
+.backup div { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.undo {
+  position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+  width: min(728px, calc(100% - 24px)); display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; background: var(--surface); border: 2px solid var(--text); border-radius: 6px;
+}
+.undo p { flex: 1; min-width: 0; font-size: .9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo button { flex: none; }
+
+@media (min-width: 600px) {
+  .add .fields { grid-template-columns: minmax(0, 1fr) 170px auto; }
+  .add button { min-width: 96px; }
+  .tools { grid-template-columns: minmax(0, 1fr) 180px 180px; }
+  .tools fieldset { grid-column: 1 / -1; }
+  .view { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .actions { grid-column: 3; margin-top: 0; align-items: flex-start; }
+}
+@media (max-width: 599px) {
+  .add button { grid-column: 1 / -1; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>TODO</h1>
+    <p id="count"></p>
+  </header>
+
+  <div id="notices" role="alert"></div>
+  <noscript><p>このページを使うには JavaScript を有効にしてください。</p></noscript>
+
+  <p id="store-status" class="message" role="status"></p>
+  <p id="loading" class="message">読み込んでいます…</p>
+  <main id="main" hidden>
+    <form id="add-form" class="add" novalidate autocomplete="off" aria-label="TODO を追加">
+      <div class="fields">
+        <label class="field wide"><span>タイトル(必須)</span>
+          <input type="text" id="add-title" aria-required="true" aria-describedby="add-error"></label>
+        <div id="add-categories" class="wide"></div>
+        <label class="field"><span>期限</span>
+          <input type="date" id="add-due" max="9999-12-31" aria-describedby="add-error"></label>
+        <label class="field"><span>優先度</span>
+          <select id="add-priority">
+            <option value="high">高</option>
+            <option value="mid" selected>中</option>
+            <option value="low">低</option>
+          </select></label>
+        <button type="submit" class="primary">追加</button>
+      </div>
+      <p id="add-error" class="error" role="alert"></p>
+    </form>
+
+    <section class="tools" aria-label="絞り込みと並び順">
+      <fieldset>
+        <legend class="sr-only">表示する TODO</legend>
+        <div class="segments">
+          <label><input type="radio" name="filter" value="all" checked><span>すべて</span></label>
+          <label><input type="radio" name="filter" value="open"><span>未完了</span></label>
+          <label><input type="radio" name="filter" value="done"><span>完了</span></label>
+        </div>
+      </fieldset>
+      <label class="field"><span>検索(タイトルとメモ)</span>
+        <input type="search" id="search" autocomplete="off"></label>
+      <label class="field"><span>カテゴリで絞り込み</span>
+        <select id="category-filter" autocomplete="off"></select></label>
+      <label class="field"><span>並び順</span>
+        <select id="sort" autocomplete="off">
+          <option value="created">追加順(新しい順)</option>
+          <option value="due">期限順</option>
+          <option value="priority">優先度順</option>
+        </select></label>
+    </section>
+
+    <details id="categories" class="categories">
+      <summary id="categories-summary">カテゴリの管理</summary>
+      <div class="categories-body">
+        <form id="category-form" class="category-form" novalidate autocomplete="off" aria-label="カテゴリを追加">
+          <label class="field"><span>新しいカテゴリ名</span>
+            <input type="text" id="category-name" aria-required="true" aria-describedby="category-error"></label>
+          <button type="submit">カテゴリを追加</button>
+        </form>
+        <p id="category-error" class="error" role="alert"></p>
+        <ul id="category-list" class="category-list" aria-label="カテゴリ"></ul>
+      </div>
+    </details>
+
+    <section aria-labelledby="list-heading">
+      <div class="list-head">
+        <h2 id="list-heading" tabindex="-1">一覧</h2>
+        <button type="button" id="clear-done"></button>
+      </div>
+      <p id="message" class="message" role="status"></p>
+      <ul id="list" class="list" aria-labelledby="list-heading"></ul>
+      <p id="empty" class="empty" hidden></p>
+    </section>
+
+    <section class="backup" aria-labelledby="backup-heading">
+      <h2 id="backup-heading">バックアップ</h2>
+      <p>データはこのブラウザ内にだけ保存されます。閲覧データを消すと失われるため、必要に応じて書き出してください。</p>
+      <div>
+        <button type="button" id="export">JSON を書き出す</button>
+        <button type="button" id="import">JSON を読み込む</button>
+        <input type="file" id="import-file" accept=".json,application/json" aria-label="読み込む JSON ファイル" hidden>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="undo" class="undo" role="group" aria-label="削除の取り消し" hidden>
+  <p id="undo-text"></p>
+  <button type="button" id="undo-button">元に戻す</button>
+  <button type="button" id="undo-close">閉じる</button>
+</div>
+<p id="undo-status" class="sr-only" role="status"></p>
+
+<script>
+'use strict';
+(() => {
+  const DATA_KEY = 'local-todo:data';
+  const LEGACY_PREFIX = 'local-todo:'; // 旧版は設定(settings)と下書き(draft:…)を別々のキーに保存していた
+  const CORRUPT_PREFIX = 'local-todo:corrupt:';
+  const ADD_DRAFT_KEY = 'draft:add';
+  const EDIT_DRAFT_PREFIX = 'draft:edit:';
+  const DRAFT_DELAY = 300;
+  const PRIORITIES = { high: '高', mid: '中', low: '低' };
+  const PRIORITY_ORDER = { high: 0, mid: 1, low: 2 };
+  // カテゴリの色。保存するのは ID だけで、実際の色は CSS の [data-color] で決める
+  const COLORS = { blue: '青', green: '緑', purple: '紫', brown: '茶', sky: '水色', pink: 'ピンク', olive: '黄緑', teal: '青緑', gray: '灰' };
+  const DEFAULT_COLOR = 'gray';
+  const FILTERS = ['all', 'open', 'done'];
+  const SORTS = ['created', 'due', 'priority'];
+
+  const $ = (id) => document.getElementById(id);
+  const heading = $('list-heading');
+
+  let todos = [];
+  let categories = [];            // { id, name, color }。TODO は categories に ID の配列を持つ(配列は書き換えず差し替える)
+  let settings = { filter: 'all', sort: 'created', category: 'all' }; // category は all / none / id:<カテゴリ ID>
+  let ready = false;              // 保存先を読み終え、操作できる状態になった
+  const drafts = new Map();       // 下書きのキー -> { read, shown, dirty }。shown はこのタブが最後に保存・復元した内容(JSON)
+  let draftTimer = 0;
+  const undoStack = [];           // 削除の取り消し方 { text, done, restore, focus } を積む
+  const editing = new Map();      // id -> 編集開始時の TODO
+  const rows = new Map();         // id -> 行の要素
+  const categoryRows = new Map(); // カテゴリ ID -> 管理欄の行の要素
+  let visibleIds = [];
+  let composing = false;
+  let renderPending = false;
+  let renderedDay = '';
+  let uid = 0;
+
+  // ---- 日付(すべてローカル日付の YYYY-MM-DD 文字列で扱う) ----
+
+  function dateString(d) {
+    return [
+      String(d.getFullYear()).padStart(4, '0'),
+      String(d.getMonth() + 1).padStart(2, '0'),
+      String(d.getDate()).padStart(2, '0'),
+    ].join('-');
+  }
+
+  function parseDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return null;
+    const d = new Date(2000, 0, 1);
+    d.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return dateString(d) === s ? d : null;
+  }
+
+  function formatDate(s) {
+    return `${s.replaceAll('-', '/')}(${'日月火水木金土'[parseDate(s).getDay()]})`;
+  }
+
+  // ---- 検証 ----
+
+  const validDue = (v) => typeof v === 'string' && (v === '' || parseDate(v) !== null);
+  const validPriority = (v) => typeof v === 'string' && Object.hasOwn(PRIORITIES, v);
+
+  function itemProblem(t) {
+    if (typeof t !== 'object' || t === null || Array.isArray(t)) return 'TODO の形式が正しくありません';
+    if (typeof t.id !== 'string' || !t.id) return 'ID がありません';
+    if (typeof t.title !== 'string' || !t.title.trim()) return 'タイトルがありません';
+    if (!validDue(t.due)) return '期限が正しくありません';
+    if (!validPriority(t.priority)) return '優先度が正しくありません';
+    if (typeof t.memo !== 'string') return 'メモが正しくありません';
+    if (typeof t.done !== 'boolean') return '完了状態が正しくありません';
+    if (!Number.isFinite(t.createdAt)) return '追加日時が正しくありません';
+    if (t.categories !== undefined && !(Array.isArray(t.categories) && t.categories.every((id) => typeof id === 'string'))) {
+      return 'カテゴリの指定が正しくありません';
+    }
+    return '';
+  }
+
+  function categoryProblem(c) {
+    if (typeof c !== 'object' || c === null || Array.isArray(c)) return '形式が正しくありません';
+    if (typeof c.id !== 'string' || !c.id) return 'ID がありません';
+    if (typeof c.name !== 'string' || !c.name.trim()) return '名前がありません';
+    return '';
+  }
+
+  const validColor = (v) => typeof v === 'string' && Object.hasOwn(COLORS, v);
+
+  // TODO のカテゴリから重複と存在しないものを除き、カテゴリの一覧と同じ順に並べる
+  function tidyCategories(items, list) {
+    for (const t of items) t.categories = list.map((c) => c.id).filter((id) => t.categories.includes(id));
+  }
+
+  // 有効な TODO とカテゴリ、見つかった問題の一覧を返す。カテゴリのない旧形式も受け付ける。
+  // 色がない、または未知の色のカテゴリは color を null にし、呼び出し側で補う。
+  // sources は items と categories の各要素に対応する元の値
+  function parseData(text, isBackup = true) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { items: [], categories: [], problems: ['JSON として読み取れません'] };
+    }
+    if (typeof data !== 'object' || data === null || data.version !== 1 || !Array.isArray(data.todos)) {
+      return { items: [], categories: [], problems: ['この TODO のデータ形式ではありません'] };
+    }
+    const items = [];
+    const sources = { todos: [], categories: [] };
+    const list = [];
+    const problems = [];
+    const legacy = data.categories === undefined;
+    if (!legacy && !Array.isArray(data.categories)) problems.push('カテゴリの一覧が正しくありません');
+    (Array.isArray(data.categories) ? data.categories : []).forEach((c, i) => {
+      const problem = categoryProblem(c)
+        || (list.some((x) => x.id === c.id) ? 'ID が重複しています' : '')
+        || (isBackup && list.some((x) => x.name === c.name.trim()) ? '名前が重複しています' : '');
+      if (problem) {
+        problems.push(`カテゴリの${i + 1}件目: ${problem}`);
+        return;
+      }
+      list.push({ id: c.id, name: c.name.trim(), color: validColor(c.color) ? c.color : null });
+      sources.categories.push(c);
+    });
+    const ids = new Set();
+    data.todos.forEach((t, i) => {
+      const problem = itemProblem(t) || (ids.has(t.id) ? 'ID が重複しています' : '');
+      if (problem) {
+        problems.push(`${i + 1}件目: ${problem}`);
+        return;
+      }
+      ids.add(t.id);
+      const { id, title, due, priority, memo, done, createdAt, categories: chosen = [] } = t;
+      items.push({ id, title: title.trim(), due, priority, memo, done, createdAt, categories: chosen });
+      sources.todos.push(t);
+    });
+    if (isBackup) tidyCategories(items, list);
+    return { items, categories: list, problems, legacy, data, sources };
+  }
+
+  // ---- 保存データの形と統合 ----
+  // IndexedDB(正)と localStorage(控え)に同じ内容 doc を保存する。どちらも古い・欠けていることがあり得るため、
+  // 項目ごとの更新番号 [番号, タブ ID] と削除の記録(gone)を持たせ、どの順に統合しても同じ結果になるようにする。
+  //   todos / categories: id -> { f: 値, v: 項目ごとの更新番号, born: 作成(または復元)時の番号, cats: カテゴリ ID -> [設定中か, 番号] }
+  //   gone: 削除した ID -> 番号。born がこれより新しいものだけが存在する
+  //   cells: 設定と下書き。キー -> { v: 値, s: 番号 }
+  // doc は書き換えず差し替える。旧版のデータは番号 0 として読む
+
+  const TAB = Math.random().toString(36).slice(2, 10);
+  const ZERO = [0, ''];
+  const EMPTY = { clock: 0, todos: new Map(), categories: new Map(), gone: new Map(), cells: new Map() };
+  const TODO_FIELDS = ['title', 'due', 'priority', 'memo', 'done', 'createdAt'];
+  const CATEGORY_FIELDS = ['name', 'color', 'pos'];
+  let doc = EMPTY;
+
+  const compareStamp = (a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+  const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const pick = (source, fields) => Object.fromEntries(fields.map((name) => [name, source[name]]));
+
+  function parseDoc(text) {
+    const { items, categories: list, problems, data, sources } = parseData(text, false);
+    let clock = 0;
+    const stamp = (s) => {
+      if (!Array.isArray(s) || !Number.isSafeInteger(s[0]) || s[0] < 0 || typeof s[1] !== 'string') return ZERO;
+      clock = Math.max(clock, s[0]);
+      return [s[0], s[1]];
+    };
+    const record = (values, source, fields) => {
+      const v = isObject(source.v) ? source.v : {};
+      const cats = new Map();
+      if (isObject(v.c)) for (const [id, s] of Object.entries(v.c)) cats.set(id, [false, stamp(s)]);
+      for (const id of values.categories ?? []) cats.set(id, [true, cats.get(id)?.[1] ?? ZERO]);
+      return { f: pick(values, fields), v: Object.fromEntries(fields.map((n) => [n, stamp(v[n])])), born: stamp(v.born), cats };
+    };
+    const parsed = {
+      todos: new Map(items.map((t, i) => [t.id, record(t, sources.todos[i], TODO_FIELDS)])),
+      categories: new Map(list.map((c, i) => {
+        const source = sources.categories[i];
+        const values = { ...c, color: c.color ?? DEFAULT_COLOR, pos: Number.isFinite(source.pos) ? source.pos : i };
+        return [c.id, record(values, source, CATEGORY_FIELDS)];
+      })),
+      gone: new Map(Object.entries(isObject(data?.gone) ? data.gone : {}).map(([id, s]) => [id, stamp(s)])),
+      cells: new Map(Object.entries(isObject(data?.cells) ? data.cells : {})
+        .filter(([, cell]) => isObject(cell) && 'v' in cell)
+        .map(([key, cell]) => [key, { v: cell.v, s: stamp(cell.s) }])),
+    };
+    return { doc: merge(EMPTY, { ...parsed, clock }), problems };
+  }
+
+  const docTexts = new WeakMap();
+  function docText(d) {
+    if (!docTexts.has(d)) {
+      const plain = ([id, rec]) => ({ id, ...rec.f, v: { born: rec.born, ...rec.v } });
+      docTexts.set(d, JSON.stringify({
+        version: 1,
+        clock: d.clock,
+        categories: [...d.categories].map(plain),
+        todos: [...d.todos].map(([id, rec]) => {
+          const t = plain([id, rec]);
+          t.categories = [...rec.cats].filter(([, [on]]) => on).map(([c]) => c);
+          t.v.c = Object.fromEntries([...rec.cats].map(([c, [, s]]) => [c, s]));
+          return t;
+        }),
+        gone: Object.fromEntries(d.gone),
+        cells: Object.fromEntries(d.cells),
+      }));
+    }
+    return docTexts.get(d);
+  }
+
+  // 番号が同じで値が違う場合(旧版のデータ同士)も、統合の順序によらず同じ方を選ぶ
+  const wins = (sa, va, sb, vb) => (compareStamp(sa, sb) || (JSON.stringify(va) >= JSON.stringify(vb) ? 1 : -1)) > 0;
+
+  function mergeRecord(a, b) {
+    const order = compareStamp(a.born, b.born);
+    if (order) return order > 0 ? a : b;
+    const merged = { f: {}, v: {}, born: a.born, cats: new Map(a.cats) };
+    for (const name of Object.keys(a.f)) {
+      const from = wins(a.v[name], a.f[name], b.v[name], b.f[name]) ? a : b;
+      merged.f[name] = from.f[name];
+      merged.v[name] = from.v[name];
+    }
+    for (const [id, entry] of b.cats) {
+      const current = merged.cats.get(id);
+      if (!current || !wins(current[1], current[0], entry[1], entry[0])) merged.cats.set(id, entry);
+    }
+    return merged;
+  }
+
+  function merge(a, b) {
+    const gone = new Map(a.gone);
+    for (const [id, s] of b.gone) {
+      if (!gone.has(id) || compareStamp(s, gone.get(id)) > 0) gone.set(id, s);
+    }
+    const records = (x, y) => {
+      const result = new Map(x);
+      for (const [id, rec] of y) result.set(id, result.has(id) ? mergeRecord(result.get(id), rec) : rec);
+      for (const [id, rec] of result) {
+        if (gone.has(id) && compareStamp(rec.born, gone.get(id)) <= 0) result.delete(id);
+      }
+      return result;
+    };
+    const cells = new Map(a.cells);
+    for (const [key, cell] of b.cells) {
+      const current = cells.get(key);
+      if (!current || !wins(current.s, current.v, cell.s, cell.v)) cells.set(key, cell);
+    }
+    return {
+      clock: Math.max(a.clock, b.clock),
+      todos: records(a.todos, b.todos),
+      categories: records(a.categories, b.categories),
+      gone,
+      cells,
+    };
+  }
+
+  // a の内容がすべて b に含まれているか。lenient では、b に無いものの削除など、失われても影響のない差を無視する
+  function covered(a, b, lenient = false) {
+    if (a === b) return true;
+    const older = (s, than) => !s || compareStamp(s, than) < 0;
+    for (const kind of ['todos', 'categories']) {
+      for (const [id, rec] of a[kind]) {
+        const other = b[kind].get(id);
+        if (!other) {
+          if (older(b.gone.get(id), rec.born)) return false;
+          continue;
+        }
+        const order = compareStamp(other.born, rec.born);
+        if (order > 0) continue;
+        if (order < 0 || Object.keys(rec.v).some((n) => older(other.v[n], rec.v[n]))) return false;
+        for (const [c, [, s]] of rec.cats) if (older(other.cats.get(c)?.[1], s)) return false;
+      }
+    }
+    for (const [id, s] of a.gone) {
+      if (older(b.gone.get(id), s) && !(lenient && !b.todos.has(id) && !b.categories.has(id))) return false;
+    }
+    for (const [key, { v, s }] of a.cells) {
+      const other = b.cells.get(key);
+      if (older(other?.s, s) && !(lenient && v === null && (other?.v ?? null) === null)) return false;
+    }
+    return true;
+  }
+
+  // doc から画面用の todos と categories を作る
+  function viewOf(d) {
+    const list = [...d.categories].map(([id, rec]) => ({ id, ...rec.f }))
+      .sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1));
+    const items = [...d.todos].map(([id, rec]) => ({
+      id, ...rec.f, categories: list.filter((c) => rec.cats.get(c.id)?.[0]).map((c) => c.id),
+    })).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+    return { todos: items, categories: list };
+  }
+
+  function setCell(key, v) {
+    const clock = doc.clock + 1;
+    doc = { ...doc, clock, cells: new Map(doc.cells).set(key, { v, s: [clock, TAB] }) };
+  }
+
+  // 画面用の todos と categories に加えた変更を、新しい更新番号を付けて doc に記録する
+  function recordChanges() {
+    const before = viewOf(doc);
+    const clock = doc.clock + 1;
+    const now = [clock, TAB];
+    const next = { ...doc, clock, todos: new Map(doc.todos), categories: new Map(doc.categories), gone: new Map(doc.gone) };
+    let lastPos = Math.max(-1, ...before.categories.map((c) => c.pos));
+    for (const c of categories) c.pos ??= ++lastPos;
+
+    const apply = (kind, items, fields) => {
+      const old = new Map(before[kind].map((x) => [x.id, x]));
+      for (const item of items) {
+        const was = old.get(item.id);
+        old.delete(item.id);
+        const rec = was ? next[kind].get(item.id) : { f: {}, v: {}, born: now, cats: new Map() };
+        const changed = fields.filter((name) => !was || was[name] !== item[name]);
+        const cats = new Map(rec.cats);
+        const chosen = item.categories ?? [];
+        const previous = was?.categories ?? [];
+        for (const id of chosen) if (!previous.includes(id)) cats.set(id, [true, now]);
+        for (const id of previous) if (!chosen.includes(id)) cats.set(id, [false, now]);
+        next[kind].set(item.id, {
+          f: { ...rec.f, ...pick(item, changed) },
+          v: { ...rec.v, ...Object.fromEntries(changed.map((name) => [name, now])) },
+          born: rec.born,
+          cats,
+        });
+      }
+      for (const id of old.keys()) {
+        next[kind].delete(id);
+        next.gone.set(id, now);
+      }
+    };
+    apply('categories', categories, CATEGORY_FIELDS);
+    apply('todos', todos, TODO_FIELDS);
+    doc = next;
+  }
+
+  // doc を画面用の状態に反映する。整理のために doc を変えた場合は needsSave を立てる
+  let needsSave = false;
+  function refresh() {
+    ({ todos, categories } = viewOf(doc));
+    // 別々のタブで同じ名前のカテゴリができた場合は、先頭の1つにまとめる
+    const kept = new Map();
+    const replaced = new Map();
+    for (const c of categories) {
+      if (kept.has(c.name)) replaced.set(c.id, kept.get(c.name));
+      else kept.set(c.name, c.id);
+    }
+    if (replaced.size) {
+      for (const t of todos) t.categories = t.categories.map((id) => replaced.get(id) ?? id);
+      categories = categories.filter((c) => !replaced.has(c.id));
+      tidyCategories(todos, categories);
+      recordChanges();
+      ({ todos, categories } = viewOf(doc));
+      needsSave = true;
+    }
+    if (!ready) return;
+    // 編集対象がなくなった下書きは破棄する
+    const stale = [...doc.cells.keys()].filter((k) => k.startsWith(EDIT_DRAFT_PREFIX) && !doc.todos.has(k.slice(EDIT_DRAFT_PREFIX.length)));
+    if (stale.length) {
+      const cells = new Map(doc.cells);
+      for (const key of stale) cells.delete(key);
+      doc = { ...doc, cells };
+      needsSave = true;
+    }
+    if (settings.category.startsWith('id:') && !categories.some((c) => settings.category === `id:${c.id}`)) {
+      settings.category = 'all';
+      setCell('settings:category', 'all');
+      needsSave = true;
+    }
+  }
+
+  // 他の保存先やタブの内容を取り込む。変化があれば true
+  function absorb(other) {
+    if (covered(other, doc)) return false;
+    doc = merge(doc, other);
+    refresh();
+    // 同じ下書きが他のタブで追加・消去されたら、二重に追加しないようこちらも空にする
+    const d = drafts.get(ADD_DRAFT_KEY);
+    if (d && !d.dirty && d.shown !== null && doc.cells.get(ADD_DRAFT_KEY)?.v === null) {
+      addForm.reset();
+      d.shown = null;
+    }
+    return true;
+  }
+
+  // ---- 保存先 ----
+
+  let localFailed = false;
+  let localRaw = null;            // localStorage にある文字列のうち、最後に読み書きしたもの
+  let savedLocal = EMPTY;         // localStorage に保存できている内容
+  let dbFailed = false;
+  let savedDb = EMPTY;            // IndexedDB に保存できている内容
+  let unsaved = false;            // どちらにも保存できていない変更がある
+  let corrupt = null;             // 壊れた localStorage の元データ { raw, key, kept: 退避先, inDb }。退避できるまで上書きしない
+  let goodSources = 0;
+
+  function noteCorruption(place, key) {
+    const what = goodSources
+      ? '保存データの片方が壊れていたため、もう片方の保存先から復元しました。'
+      : '保存データの一部または全部が壊れていたため、読み取れた分だけを表示しています。';
+    setNotice('load', `${what}元のデータはブラウザ内(${place})のキー「${key}」に残してあります。`);
+  }
+
+  const corruptKey = () => `${CORRUPT_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+  function keepCorruptLocally() {
+    try {
+      localStorage.setItem(corrupt.key, corrupt.raw);
+      corrupt.kept = 'localStorage';
+    } catch {
+      // IndexedDB への退避を待つ
+    }
+  }
+
+  function readLocal() {
+    let raw;
+    try {
+      raw = localStorage.getItem(DATA_KEY);
+    } catch {
+      localFailed = true;
+      return false;
+    }
+    if (raw === localRaw) return false;
+    localRaw = raw;
+    if (raw === null) {
+      // 控えが空になっただけでは、データが削除されたとはみなさない
+      savedLocal = EMPTY;
+      return false;
+    }
+    const { doc: stored, problems } = parseDoc(raw);
+    if (problems.length) {
+      savedLocal = EMPTY;
+      corrupt = { raw, key: corruptKey(), kept: '', inDb: false };
+      keepCorruptLocally();
+      if (ready && corrupt.kept) {
+        goodSources = 1;
+        noteCorruption(corrupt.kept, corrupt.key);
+      }
+    } else {
+      savedLocal = stored;
+      goodSources++;
+    }
+    return absorb(stored);
+  }
+
+  function writeLocal() {
+    const pulled = readLocal();
+    if (corrupt && !corrupt.kept) keepCorruptLocally();
+    if (corrupt && !corrupt.kept) {
+      localFailed = true;
+      return pulled;
+    }
+    try {
+      const text = docText(doc);
+      if (text !== localRaw) localStorage.setItem(DATA_KEY, text);
+      localRaw = text;
+      savedLocal = doc;
+      localFailed = false;
+    } catch {
+      localFailed = true;
+    }
+    return pulled;
+  }
+
+  const DB_NAME = 'local-todo';
+  const STORE = 'kv';             // doc: 統合済みの内容 / tab:<タブ ID>: 統合前の書き込み / corrupt:…: 壊れた元データ
+  const TAB_KEYS = 'tab:';
+  const DB_TIMEOUT = 4000;
+  let db = null;
+  let opening = null;
+
+  function openDb() {
+    opening ??= new Promise((resolve) => {
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+      request.onerror = (e) => { e.preventDefault(); resolve(null); };
+      request.onsuccess = () => {
+        db = request.result;
+        db.onclose = () => { db = null; };
+        db.onversionchange = () => { db?.close(); db = null; };
+        resolve(db);
+      };
+    }).catch(() => null).finally(() => { opening = null; });
+    return Promise.race([opening, new Promise((resolve) => { setTimeout(resolve, DB_TIMEOUT, null); })]);
+  }
+
+  // 閉じる直前でも届くよう、読み取りを待たずに自分の内容を別キーへ書き、すぐ確定する。統合は次の flushDb が行う
+  function writeTabCopy() {
+    if (!db) return;
+    const target = doc;
+    try {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(docText(target), TAB_KEYS + TAB);
+      tx.oncomplete = () => { savedDb = target; dbFailed = false; updateStatus(); };
+      tx.onabort = () => { dbFailed = true; updateStatus(); };
+      tx.commit?.();
+    } catch {
+      dbFailed = true;
+    }
+  }
+
+  // 1つのトランザクションで最新を読み、このタブの変更を重ねて書く。取り込んだ変化があれば true
+  function mergeIntoDb() {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const tabRange = IDBKeyRange.bound(TAB_KEYS, `${TAB_KEYS}\uffff`);
+      const main = store.get('doc');
+      const copies = store.getAll(tabRange);
+      let pulled = false;
+      let target;
+      let corruptDbKey = '';
+      const keepLocal = corrupt && !corrupt.inDb ? corrupt : null;
+      copies.onsuccess = () => {
+        try {
+          for (const raw of [main.result, ...copies.result]) {
+            if (raw === undefined || raw === docTexts.get(savedDb)) continue;
+            const { doc: stored, problems } = parseDoc(typeof raw === 'string' ? raw : '');
+            if (problems.length) {
+              corruptDbKey = corruptKey();
+              store.put(raw, corruptDbKey);
+            } else {
+              goodSources++;
+            }
+            pulled = absorb(stored) || pulled;
+          }
+          if (keepLocal) store.put(keepLocal.raw, keepLocal.key);
+          target = doc;
+          if (docText(target) !== main.result) store.put(docText(target), 'doc');
+          if (copies.result.length) store.delete(tabRange);
+        } catch {
+          tx.abort();
+        }
+      };
+      tx.oncomplete = () => {
+        savedDb = target;
+        const first = keepLocal && !keepLocal.kept;
+        if (keepLocal) {
+          keepLocal.inDb = true;
+          keepLocal.kept ||= 'IndexedDB';
+        }
+        if (ready && (corruptDbKey || first)) noteCorruption('IndexedDB', corruptDbKey || keepLocal.key);
+        else if (corruptDbKey) corrupt ??= { raw: '', key: corruptDbKey, kept: 'IndexedDB', inDb: true };
+        resolve(pulled);
+      };
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  let flushing = null;
+  let flushAgain = false;
+  function flushDb() {
+    flushAgain = true;
+    flushing ??= (async () => {
+      while (flushAgain) {
+        flushAgain = false;
+        let pulled = false;
+        try {
+          if (!db && !await openDb()) throw new Error('IndexedDB を開けません');
+          pulled = await mergeIntoDb();
+          dbFailed = false;
+        } catch {
+          db?.close();
+          db = null;
+          dbFailed = true;
+        }
+        if (ready) {
+          if (!covered(doc, savedLocal)) pulled = writeLocal() || pulled;
+          if (!dbFailed && !covered(doc, savedDb)) flushAgain = true;
+          if (pulled) render();
+          updateStatus();
+        }
+      }
+      flushing = null;
+    })();
+    return flushing;
+  }
+
+  // 他のタブへの通知。storage イベントが届かない環境に備え、内容を直接送る
+  let channel = null;
+  try {
+    channel = new BroadcastChannel(DB_NAME);
+  } catch {
+    // 使えない場合は storage イベントと、表示に戻ったときの読み直しに任せる
+  }
+
+  function save() {
+    needsSave = false;
+    const pulled = writeLocal();
+    writeTabCopy();
+    try { channel?.postMessage(docText(doc)); } catch { /* 他のタブは次の読み直しで追いつく */ }
+    flushDb();
+    updateStatus();
+    if (pulled) render();
+  }
+
+  function receive(text) {
+    if (!ready || typeof text !== 'string') return;
+    const { doc: other, problems } = parseDoc(text);
+    if (problems.length || !absorb(other)) return;
+    if (needsSave) save();
+    render();
+  }
+
+  function updateStatus() {
+    if (!ready) return;
+    const bothFailed = localFailed && dbFailed;
+    unsaved = bothFailed && !covered(doc, savedLocal, true) && !covered(doc, savedDb, true);
+    setNotice('save', unsaved ? '変更を保存できませんでした(容量不足、またはブラウザの設定で保存が無効です)。このページを閉じると変更が失われます。JSON に書き出してください。' : '');
+    const status = bothFailed || (!localFailed && !dbFailed) ? ''
+      : `ブラウザの保存先のうち${localFailed ? '控え(localStorage)' : '1つ(IndexedDB)'}を使えないため、もう片方だけに保存しています。`;
+    if ($('store-status').textContent !== status) $('store-status').textContent = status;
+    if (unsaved) window.addEventListener('beforeunload', onBeforeUnload);
+    else window.removeEventListener('beforeunload', onBeforeUnload);
+  }
+
+  function commit(change) {
+    readLocal();
+    change();
+    tidyCategories(todos, categories);
+    recordChanges();
+    refresh();
+    save();
+    render();
+  }
+
+  function mergeById(base, over) {
+    const map = new Map(base.map((t) => [t.id, t]));
+    for (const t of over) map.set(t.id, t);
+    return [...map.values()];
+  }
+
+  // base から mine への増減だけを theirs に適用する
+  function mergeIds(base, mine, theirs) {
+    return [...new Set([
+      ...theirs.filter((id) => mine.includes(id) || !base.includes(id)),
+      ...mine.filter((id) => !base.includes(id)),
+    ])];
+  }
+
+  // ---- 入力途中の下書き ----
+
+  function touchDraft(key) {
+    const d = drafts.get(key);
+    if (!d) return;
+    d.dirty = true;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(flushDrafts, DRAFT_DELAY);
+  }
+
+  // 未保存の下書きを保存する。保存するものがあれば true
+  function flushDrafts() {
+    clearTimeout(draftTimer);
+    let changed = false;
+    for (const [key, d] of drafts) {
+      if (!d.dirty) continue;
+      d.dirty = false;
+      const value = d.read();
+      if (value === null) {
+        changed = eraseDraft(key, d) || changed;
+      } else if (JSON.stringify(value) !== d.shown) {
+        setCell(key, value);
+        d.shown = JSON.stringify(value);
+        changed = true;
+      }
+    }
+    if (changed) save();
+    return changed;
+  }
+
+  // 自分が書いた(または復元した)内容のときだけ消し、他のタブの下書きは残す。保存は呼び出し側で行う
+  function eraseDraft(key, d) {
+    const erase = d.shown !== null && JSON.stringify(doc.cells.get(key)?.v) === d.shown;
+    if (erase) setCell(key, null);
+    d.shown = null;
+    d.dirty = false;
+    return erase;
+  }
+
+  function dropDraft(key) {
+    const d = drafts.get(key);
+    if (!d) return;
+    eraseDraft(key, d);
+    if (key !== ADD_DRAFT_KEY) drafts.delete(key);
+  }
+
+  function parseDraft(v) {
+    if (!isObject(v)) return null;
+    const fields = {};
+    if (typeof v.title === 'string') fields.title = v.title;
+    if (validDue(v.due)) fields.due = v.due;
+    if (validPriority(v.priority)) fields.priority = v.priority;
+    if (typeof v.memo === 'string') fields.memo = v.memo;
+    for (const name of ['categories', 'categoriesAdded', 'categoriesRemoved']) {
+      if (Array.isArray(v[name])) fields[name] = v[name];
+    }
+    return Object.keys(fields).length ? fields : null;
+  }
+
+  function readAddDraft() {
+    const value = {
+      title: $('add-title').value,
+      due: $('add-due').value,
+      priority: $('add-priority').value,
+      categories: addPicker.value(),
+    };
+    return value.title || value.due || value.priority !== 'mid' || value.categories.length ? value : null;
+  }
+
+  function restoreDrafts() {
+    drafts.set(ADD_DRAFT_KEY, { read: readAddDraft, shown: null, dirty: false });
+    let restored = false;
+    for (const [key, { v }] of doc.cells) {
+      const isAdd = key === ADD_DRAFT_KEY;
+      if (v === null || !(isAdd || key.startsWith(EDIT_DRAFT_PREFIX))) continue;
+      const fields = parseDraft(v);
+      if (!fields) {
+        setCell(key, null);
+        needsSave = true;
+        continue;
+      }
+      if (isAdd) {
+        $('add-title').value = fields.title ?? '';
+        $('add-due').value = fields.due ?? '';
+        $('add-priority').value = fields.priority ?? 'mid';
+        addPicker.set(fields.categories ?? []);
+        drafts.get(key).shown = JSON.stringify(v);
+      } else {
+        startEdit(key.slice(EDIT_DRAFT_PREFIX.length), { fields, shown: JSON.stringify(v) });
+      }
+      restored = true;
+    }
+    if (restored) say('入力途中の内容を復元しました。');
+  }
+
+  // ---- ページを閉じる前の保存 ----
+
+  function persist() {
+    if (!ready || flushDrafts()) return;
+    if (!covered(doc, savedLocal)) writeLocal();
+    if (!covered(doc, savedDb)) {
+      writeTabCopy();
+      flushDb();
+    }
+    updateStatus();
+  }
+
+  function onBeforeUnload(e) {
+    persist();
+    if (unsaved) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  }
+
+  // ---- 絞り込みと並び順の設定 ----
+
+  function loadSettings() {
+    const value = (name) => doc.cells.get(`settings:${name}`)?.v;
+    if (FILTERS.includes(value('filter'))) settings.filter = value('filter');
+    if (SORTS.includes(value('sort'))) settings.sort = value('sort');
+    if (typeof value('category') === 'string') settings.category = value('category');
+  }
+
+  function saveSettings() {
+    for (const [name, value] of Object.entries(settings)) {
+      if (doc.cells.get(`settings:${name}`)?.v !== value) setCell(`settings:${name}`, value);
+    }
+    save();
+  }
+
+  // ---- 通知 ----
+
+  function el(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  const notices = new Map();
+  function setNotice(key, text) {
+    const current = notices.get(key);
+    if (current && current.text === text) return;
+    current?.node.remove();
+    notices.delete(key);
+    if (!text) return;
+    const close = el('button', { type: 'button', textContent: '閉じる' });
+    close.addEventListener('click', () => {
+      setNotice(key, '');
+      heading.focus({ preventScroll: true });
+    });
+    const node = el('div', { className: 'notice' }, el('p', { textContent: text }), close);
+    notices.set(key, { text, node });
+    $('notices').append(node);
+  }
+
+  function say(text) {
+    $('message').textContent = text;
+  }
+
+  // ---- 一覧 ----
+
+  const normalize = (s) => s.normalize('NFKC').toLowerCase();
+
+  function visibleTodos() {
+    const words = normalize($('search').value).split(/\s+/).filter(Boolean);
+    const matches = (t) => {
+      if (settings.filter === 'open' && t.done) return false;
+      if (settings.filter === 'done' && !t.done) return false;
+      if (settings.category === 'none' && t.categories.length) return false;
+      if (settings.category.startsWith('id:') && !t.categories.includes(settings.category.slice(3))) return false;
+      const text = normalize(`${t.title}\n${t.memo}`);
+      return words.every((w) => text.includes(w));
+    };
+    // 編集中の行は、条件から外れたり他のタブで削除されたりしても入力を失わないよう残す
+    const known = new Set(todos.map((t) => t.id));
+    const orphans = [...editing.values()].filter((t) => !known.has(t.id));
+    const order = new Map(todos.map((t, i) => [t.id, i]));
+    const byCreated = (a, b) => b.createdAt - a.createdAt || (order.get(b.id) ?? -1) - (order.get(a.id) ?? -1);
+    const byDue = (a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99');
+    const byPriority = (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+    const compare = {
+      created: byCreated,
+      due: (a, b) => byDue(a, b) || byPriority(a, b) || byCreated(a, b),
+      priority: (a, b) => byPriority(a, b) || byDue(a, b) || byCreated(a, b),
+    }[settings.sort];
+    return [...todos.filter((t) => editing.has(t.id) || matches(t)), ...orphans]
+      .sort((a, b) => a.done - b.done || compare(a, b));
+  }
+
+  function createRow(id) {
+    const check = el('input', { type: 'checkbox', id: `check-${++uid}`, autocomplete: 'off' });
+    const title = el('label', { className: 'title', htmlFor: check.id });
+    const priority = el('span');
+    const due = el('span');
+    const tags = el('p', { className: 'tags' });
+    const memo = el('p', { className: 'memo' });
+    const editButton = el('button', { type: 'button', textContent: '編集' });
+    const deleteButton = el('button', { type: 'button', textContent: '削除' });
+    const view = el('div', { className: 'view' },
+      check,
+      el('div', {}, title, el('div', { className: 'meta' }, priority, due), tags, memo),
+      el('div', { className: 'actions' }, editButton, deleteButton));
+    const li = el('li', { className: 'item' }, view);
+    li.dataset.id = id;
+
+    check.addEventListener('change', () => {
+      const done = check.checked;
+      commit(() => {
+        const t = todos.find((x) => x.id === id);
+        if (t) t.done = done;
+      });
+      say(done ? '完了にしました。' : '未完了に戻しました。');
+    });
+    editButton.addEventListener('click', () => startEdit(id));
+    deleteButton.addEventListener('click', () => removeTodos((t) => t.id === id));
+    return { li, view, check, title, priority, due, tags, memo, editButton, deleteButton, form: null, followTodo: null };
+  }
+
+  function updateRow(row, t, today) {
+    row.li.classList.toggle('done', t.done);
+    row.check.checked = t.done;
+    row.title.textContent = t.title;
+    row.priority.textContent = `優先度: ${PRIORITIES[t.priority]}`;
+    row.priority.className = t.priority === 'high' && !t.done ? 'high' : '';
+    const overdue = !t.done && t.due && t.due < today;
+    const dueToday = !t.done && t.due === today;
+    row.due.hidden = !t.due;
+    row.due.className = overdue ? 'overdue' : dueToday ? 'today' : '';
+    row.due.textContent = t.due
+      ? `${overdue ? '期限切れ' : dueToday ? '今日が期限' : '期限'}: ${formatDate(t.due)}`
+      : '';
+    const chosen = categories.filter((c) => t.categories.includes(c.id));
+    row.tags.replaceChildren(...(chosen.length
+      ? [el('span', { className: 'sr-only', textContent: 'カテゴリ: ' }), ...chosen.flatMap((c) => [createTag(c), ' '])]
+      : [el('span', { className: 'hint', textContent: 'カテゴリなし' })]));
+    row.followTodo?.(t);
+    row.memo.hidden = !t.memo;
+    row.memo.textContent = t.memo;
+    row.editButton.setAttribute('aria-label', `編集: ${t.title}`);
+    row.deleteButton.setAttribute('aria-label', `削除: ${t.title}`);
+    row.view.hidden = editing.has(t.id);
+  }
+
+  function render() {
+    if (!ready) return;
+    // 変換中に入力欄を動かすと変換が途切れるため、確定まで待つ
+    if (composing) {
+      renderPending = true;
+      return;
+    }
+    renderPending = false;
+    renderCategories();
+
+    const list = $('list');
+    const active = document.activeElement;
+    const activeId = active?.closest('.item')?.dataset.id;
+    const previousIds = visibleIds;
+    const items = visibleTodos();
+    const today = dateString(new Date());
+    renderedDay = today;
+    visibleIds = items.map((t) => t.id);
+    const keep = new Set(visibleIds);
+
+    for (const [id, row] of rows) {
+      if (!keep.has(id)) {
+        row.li.remove();
+        rows.delete(id);
+      }
+    }
+    items.forEach((t, i) => {
+      let row = rows.get(t.id);
+      if (!row) {
+        row = createRow(t.id);
+        rows.set(t.id, row);
+      }
+      updateRow(row, t, today);
+      if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] ?? null);
+    });
+
+    const openCount = todos.filter((t) => !t.done).length;
+    const doneCount = todos.length - openCount;
+    $('count').textContent = `未完了 ${openCount}件`;
+    $('clear-done').textContent = `完了済みを一括削除(${doneCount}件)`;
+    $('clear-done').disabled = doneCount === 0;
+    list.hidden = items.length === 0;
+    $('empty').hidden = items.length > 0;
+    $('empty').textContent = todos.length ? '条件に一致する TODO はありません。' : 'TODO はまだありません。';
+
+    // 行の移動や削除で外れたフォーカスを戻す
+    if (activeId !== undefined && document.activeElement !== active) {
+      if (active.isConnected) {
+        active.focus({ preventScroll: true });
+      } else {
+        const at = previousIds.indexOf(activeId);
+        const near = [...previousIds.slice(at + 1), ...previousIds.slice(0, at).reverse()].find((id) => keep.has(id));
+        focusRow(near);
+      }
+    }
+  }
+
+  function focusRow(id) {
+    const row = rows.get(id);
+    const target = !row ? heading : row.form ? row.form.querySelector('input') : row.check;
+    target.focus({ preventScroll: !row });
+  }
+
+  // ---- カテゴリ ----
+
+  function createTag(c) {
+    const tag = el('span', { className: 'tag', textContent: c.name });
+    tag.dataset.color = c.color;
+    return tag;
+  }
+
+  function createOption(type, label, color) {
+    const input = el('input', { type, autocomplete: 'off' });
+    const name = el('span', { textContent: label });
+    const node = el('label', { className: 'option' }, input, name);
+    node.dataset.color = color;
+    return { node, input, name };
+  }
+
+  // カテゴリごとの要素を現在の一覧に合わせる。既存の要素を使い回してフォーカスを保つ
+  function syncCategoryNodes(parent, map, create, update, fallback) {
+    const active = document.activeElement;
+    const wasInside = parent.contains(active);
+    const keep = new Set(categories.map((c) => c.id));
+    for (const [id, item] of map) {
+      if (keep.has(id)) continue;
+      item.node.remove();
+      map.delete(id);
+    }
+    categories.forEach((c, i) => {
+      if (!map.has(c.id)) map.set(c.id, create(c));
+      const item = map.get(c.id);
+      update(item, c);
+      if (parent.children[i] !== item.node) parent.insertBefore(item.node, parent.children[i] ?? null);
+    });
+    parent.hidden = categories.length === 0;
+    if (wasInside && document.activeElement !== active) {
+      (active.isConnected ? active : fallback).focus({ preventScroll: true });
+    }
+  }
+
+  // カテゴリを複数選べるチェックボックスの組
+  function createPicker() {
+    const map = new Map();
+    const options = el('div', { className: 'options' });
+    const hint = el('p', { className: 'hint', textContent: 'まだありません。「カテゴリの管理」で追加できます。' });
+    const node = el('fieldset', { className: 'picker', tabIndex: -1 }, el('legend', { textContent: 'カテゴリ(複数選択可)' }), options, hint);
+    const update = () => {
+      syncCategoryNodes(options, map, (c) => createOption('checkbox', c.name, c.color), (item, c) => {
+        item.name.textContent = c.name;
+        item.node.dataset.color = c.color;
+      }, node);
+      hint.hidden = categories.length > 0;
+    };
+    update();
+    return {
+      node,
+      update,
+      value: () => [...map].filter(([, item]) => item.input.checked).map(([id]) => id),
+      set: (ids) => { for (const [id, item] of map) item.input.checked = ids.includes(id); },
+    };
+  }
+
+  const addPicker = createPicker();
+  $('add-categories').append(addPicker.node);
+
+  function renderCategories() {
+    const before = addPicker.value().length;
+    addPicker.update();
+    if (addPicker.value().length !== before) touchDraft(ADD_DRAFT_KEY);
+
+    const filter = $('category-filter');
+    const options = [['all', 'すべて'], ['none', 'カテゴリなし'], ...categories.map((c) => [`id:${c.id}`, c.name])];
+    const shown = [...filter.options];
+    if (shown.length !== options.length || shown.some((o, i) => o.value !== options[i][0] || o.textContent !== options[i][1])) {
+      filter.replaceChildren(...options.map(([value, textContent]) => el('option', { value, textContent })));
+    }
+    filter.value = settings.category;
+
+    if ([...categoryRows].some(([id, row]) => row.form && !categories.some((c) => c.id === id))) {
+      say('編集中のカテゴリは削除されました。');
+    }
+    syncCategoryNodes($('category-list'), categoryRows, (c) => createCategoryRow(c.id), (row, c) => {
+      row.name.replaceChildren(createTag(c), ` ${todos.filter((t) => t.categories.includes(c.id)).length}件`);
+      row.editButton.setAttribute('aria-label', `カテゴリを編集: ${c.name}`);
+      row.deleteButton.setAttribute('aria-label', `カテゴリを削除: ${c.name}`);
+    }, $('categories-summary'));
+  }
+
+  function createCategoryRow(id) {
+    const name = el('p');
+    const editButton = el('button', { type: 'button', textContent: '編集' });
+    const deleteButton = el('button', { type: 'button', textContent: '削除' });
+    const view = el('div', { className: 'category-view' }, name, editButton, deleteButton);
+    editButton.addEventListener('click', () => startCategoryEdit(id));
+    deleteButton.addEventListener('click', () => removeCategory(id));
+    return { node: el('li', {}, view), view, name, editButton, deleteButton, form: null };
+  }
+
+  // 使用数が最も少ない色(同数ならパレットの順)
+  function nextColor() {
+    const uses = (color) => categories.filter((c) => c.color === color).length;
+    return Object.keys(COLORS).reduce((best, color) => (uses(color) < uses(best) ? color : best));
+  }
+
+  // 名前を検証し、問題があれば表示して null を返す
+  function readCategoryName(input, errorNode, ownId) {
+    const name = input.value.trim();
+    const problem = !name ? 'カテゴリ名を入力してください。'
+      : categories.some((c) => c.id !== ownId && c.name === name) ? `「${name}」は既にあります。別の名前を入力してください。` : '';
+    input.setAttribute('aria-invalid', String(problem !== ''));
+    errorNode.textContent = problem;
+    if (!problem) return name;
+    input.focus();
+    return null;
+  }
+
+  function startCategoryEdit(id) {
+    const row = categoryRows.get(id);
+    const { name: initialName, color: initialColor } = categories.find((c) => c.id === id);
+    const n = ++uid;
+    const input = el('input', { type: 'text', value: initialName });
+    const error = el('p', { className: 'error', id: `category-error-${n}` });
+    error.setAttribute('role', 'alert');
+    input.setAttribute('aria-required', 'true');
+    input.setAttribute('aria-describedby', error.id);
+    const radios = Object.entries(COLORS).map(([color, label]) => {
+      const option = createOption('radio', label, color);
+      Object.assign(option.input, { name: `category-color-${n}`, value: color, checked: color === initialColor });
+      return option;
+    });
+    const cancel = el('button', { type: 'button', textContent: 'キャンセル' });
+    const form = el('form', { noValidate: true, autocomplete: 'off' },
+      el('label', { className: 'field' }, el('span', { textContent: 'カテゴリ名' }), input),
+      error,
+      el('fieldset', { className: 'picker' }, el('legend', { textContent: '色' }),
+        el('div', { className: 'options' }, ...radios.map((o) => o.node))),
+      el('div', { className: 'buttons' }, el('button', { type: 'submit', className: 'primary', textContent: '保存' }), cancel));
+    form.setAttribute('aria-label', `カテゴリを編集: ${initialName}`);
+
+    const close = () => {
+      form.remove();
+      row.form = null;
+      row.view.hidden = false;
+      row.editButton.focus({ preventScroll: true });
+    };
+    blockImeSubmit(form);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (composing) return;
+      readLocal(); // 他のタブで追加・変更された名前とも比べる
+      render();
+      if (!row.node.isConnected) return;
+      // 変えた項目だけを反映し、他のタブの変更を巻き戻さない
+      const changes = {};
+      if (input.value !== initialName) {
+        const name = readCategoryName(input, error, id);
+        if (name === null) return;
+        changes.name = name;
+      }
+      const color = radios.find((o) => o.input.checked).input.value;
+      if (color !== initialColor) changes.color = color;
+      close();
+      commit(() => {
+        const current = categories.find((c) => c.id === id);
+        if (current) Object.assign(current, changes);
+      });
+      say('カテゴリの変更を保存しました。');
+    });
+    cancel.addEventListener('click', close);
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !isImeKey(e)) {
+        e.preventDefault();
+        close();
+      }
+    });
+    row.form = form;
+    row.view.hidden = true;
+    row.node.append(form);
+    input.focus();
+  }
+
+  function removeCategory(id) {
+    let removed = null;
+    let index = -1;
+    let assigned = [];
+    const wasFiltered = settings.category === `id:${id}`;
+    commit(() => {
+      index = categories.findIndex((c) => c.id === id);
+      if (index < 0) return;
+      [removed] = categories.splice(index, 1);
+      assigned = todos.filter((t) => t.categories.includes(id)).map((t) => t.id);
+    });
+    if (!removed) return;
+    pushUndo({
+      text: `カテゴリを削除しました: ${removed.name}`,
+      done: 'カテゴリを元に戻しました。',
+      restore: () => {
+        // 削除後に同じ名前で作り直されていれば、そちらに割り当てる
+        const existing = categories.find((c) => c.id === id || c.name === removed.name);
+        if (!existing) categories.splice(index, 0, removed);
+        const target = (existing ?? removed).id;
+        for (const t of todos) {
+          if (assigned.includes(t.id)) t.categories = [...t.categories, target];
+        }
+      },
+      focus: () => {
+        const row = categoryRows.get(id);
+        ($('categories').open && row ? row.editButton : $('categories-summary')).focus();
+      },
+    });
+    if (wasFiltered) say('カテゴリの絞り込みを「すべて」に戻しました。');
+    $('undo-button').focus();
+  }
+
+  // ---- 追加と編集 ----
+
+  // 入力を検証し、問題があれば表示して false を返す
+  function checkFields(titleInput, dueInput, errorNode) {
+    const noTitle = !titleInput.value.trim();
+    const badDue = dueInput.validity.badInput || !validDue(dueInput.value);
+    titleInput.setAttribute('aria-invalid', String(noTitle));
+    dueInput.setAttribute('aria-invalid', String(badDue));
+    errorNode.textContent = noTitle ? 'タイトルを入力してください。'
+      : badDue ? '期限を正しい日付で入力するか、空にしてください。' : '';
+    if (noTitle) titleInput.focus();
+    else if (badDue) dueInput.focus();
+    return !noTitle && !badDue;
+  }
+
+  // 変換確定の Enter でフォームが送信されるのを防ぐ(Safari は isComposing が false になるため 229 も見る)
+  const isImeKey = (e) => e.isComposing || e.keyCode === 229;
+  function blockImeSubmit(form) {
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && isImeKey(e) && e.target.tagName === 'INPUT') e.preventDefault();
+    });
+  }
+
+  function newId() {
+    return crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  blockImeSubmit($('category-form'));
+  $('category-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (composing) return;
+    readLocal(); // 他のタブで追加された名前とも比べる
+    render();
+    const name = readCategoryName($('category-name'), $('category-error'));
+    if (name === null) return;
+    commit(() => categories.push({ id: newId(), name, color: nextColor() }));
+    e.target.reset();
+    $('category-name').focus();
+    say('カテゴリを追加しました。');
+  });
+
+  const addForm = $('add-form');
+  blockImeSubmit(addForm);
+  addForm.addEventListener('input', () => touchDraft(ADD_DRAFT_KEY));
+  addForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (composing || !checkFields($('add-title'), $('add-due'), $('add-error'))) return;
+    const todo = {
+      id: newId(),
+      title: $('add-title').value.trim(),
+      due: $('add-due').value,
+      priority: $('add-priority').value,
+      memo: '',
+      done: false,
+      createdAt: Date.now(),
+      categories: addPicker.value(),
+    };
+    dropDraft(ADD_DRAFT_KEY);
+    commit(() => todos.push(todo));
+    addForm.reset();
+    $('add-title').focus();
+    say(visibleIds.includes(todo.id) ? '追加しました。' : '追加しました(現在の絞り込みでは表示されません)。');
+  });
+
+  // draft は起動時に復元する下書き({ fields, shown })
+  function startEdit(id, draft) {
+    const t = todos.find((x) => x.id === id);
+    if (!t || editing.has(id)) return;
+    editing.set(id, { ...t });
+    render();
+    const row = rows.get(id);
+
+    const error = el('p', { className: 'error', id: `edit-error-${++uid}` });
+    error.setAttribute('role', 'alert');
+    const title = el('input', { type: 'text' });
+    title.setAttribute('aria-required', 'true');
+    const due = el('input', { type: 'date', max: '9999-12-31' });
+    for (const input of [title, due]) input.setAttribute('aria-describedby', error.id);
+    const priority = el('select', {}, ...Object.entries(PRIORITIES).map(([value, label]) => el('option', { value, textContent: label })));
+    const picker = createPicker();
+    picker.set(t.categories);
+    let initialCategories = picker.value();
+    const memo = el('textarea', { rows: 3 });
+    const cancel = el('button', { type: 'button', textContent: 'キャンセル' });
+    const field = (label, control, wide) =>
+      el('label', { className: wide ? 'field wide' : 'field' }, el('span', { textContent: label }), control);
+    const form = el('form', { className: 'edit', noValidate: true, autocomplete: 'off' },
+      el('div', { className: 'fields' },
+        field('タイトル(必須)', title, true),
+        field('期限', due),
+        field('優先度', priority),
+        el('div', { className: 'wide' }, picker.node),
+        field('メモ', memo, true),
+        el('div', { className: 'buttons wide' },
+          el('button', { type: 'submit', className: 'primary', textContent: '保存' }), cancel)),
+      error);
+    form.setAttribute('aria-label', `編集: ${t.title}`);
+
+    const controls = { title, due, priority, memo };
+    const names = Object.keys(controls);
+    for (const name of names) controls[name].value = t[name];
+    const initial = Object.fromEntries(names.map((name) => [name, controls[name].value]));
+    // 変えた項目だけを扱い、触れていない項目への他のタブの変更を巻き戻さない
+    const changedFields = () => Object.fromEntries(
+      names.filter((name) => controls[name].value !== initial[name]).map((name) => [name, controls[name].value]));
+
+    const draftKey = EDIT_DRAFT_PREFIX + id;
+    if (draft) {
+      for (const name of names) {
+        if (name in draft.fields) controls[name].value = draft.fields[name];
+      }
+      const { categoriesAdded = [], categoriesRemoved = [] } = draft.fields;
+      picker.set([...initialCategories.filter((c) => !categoriesRemoved.includes(c)), ...categoriesAdded]);
+    }
+    drafts.set(draftKey, {
+      read: () => {
+        const changes = changedFields();
+        const chosen = picker.value();
+        const added = chosen.filter((c) => !initialCategories.includes(c));
+        const removed = initialCategories.filter((c) => !chosen.includes(c));
+        if (added.length) changes.categoriesAdded = added;
+        if (removed.length) changes.categoriesRemoved = removed;
+        return Object.keys(changes).length ? changes : null;
+      },
+      shown: draft ? draft.shown : null,
+      dirty: false,
+    });
+
+    // カテゴリの増減を選択肢に反映し、触れていない選択肢は TODO の現在の内容に合わせる
+    row.followTodo = (current) => {
+      const chosen = picker.value();
+      picker.update();
+      picker.set(mergeIds(initialCategories, chosen, current.categories));
+      initialCategories = current.categories.filter((c) => categories.some((x) => x.id === c));
+    };
+
+    const close = () => {
+      editing.delete(id);
+      dropDraft(draftKey);
+      form.remove();
+      row.form = null;
+      row.followTodo = null;
+      row.view.hidden = false;
+      row.editButton.focus({ preventScroll: true });
+    };
+    blockImeSubmit(form);
+    form.addEventListener('input', () => touchDraft(draftKey));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (composing || !checkFields(title, due, error)) return;
+      const original = editing.get(id);
+      const changes = changedFields();
+      if ('title' in changes) changes.title = changes.title.trim();
+      if ('memo' in changes && !changes.memo.trim()) changes.memo = '';
+      const base = initialCategories;
+      const chosen = picker.value();
+      close();
+      commit(() => {
+        let current = todos.find((x) => x.id === id);
+        if (!current) {
+          current = { ...original };
+          todos.push(current);
+        }
+        Object.assign(current, changes, { categories: mergeIds(base, chosen, current.categories) });
+      });
+      say(visibleIds.includes(id) ? '変更を保存しました。' : '変更を保存しました(現在の絞り込みでは表示されません)。');
+    });
+    const discard = () => {
+      close();
+      save();
+      render();
+    };
+    cancel.addEventListener('click', discard);
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !isImeKey(e)) {
+        e.preventDefault();
+        discard();
+      }
+    });
+
+    row.form = form;
+    row.li.append(form);
+    if (!draft) title.focus();
+  }
+
+  // ---- 削除と取り消し ----
+
+  function removeTodos(match) {
+    let removed = [];
+    commit(() => {
+      removed = todos.filter(match);
+      todos = todos.filter((t) => !match(t));
+      for (const t of removed) {
+        editing.delete(t.id);
+        dropDraft(EDIT_DRAFT_PREFIX + t.id);
+      }
+    });
+    if (!removed.length) return;
+    pushUndo({
+      text: removed.length === 1 ? `削除しました: ${removed[0].title}` : `${removed.length}件を削除しました`,
+      done: `${removed.length}件を元に戻しました。`,
+      // 読み込みなどで既に戻っている TODO は、そちらを優先する
+      restore: () => { todos = mergeById(removed, todos); },
+      focus: () => focusRow(removed[0].id),
+    });
+  }
+
+  function pushUndo(entry) {
+    undoStack.push(entry);
+    say('');
+    renderUndo();
+  }
+
+  function renderUndo() {
+    const top = undoStack.at(-1);
+    $('undo').hidden = !top;
+    const text = top ? top.text : '';
+    $('undo-text').textContent = text;
+    $('undo-status').textContent = text;
+  }
+
+  $('undo-button').addEventListener('click', () => {
+    const entry = undoStack.pop();
+    if (!entry) return;
+    commit(entry.restore);
+    renderUndo();
+    say(entry.done);
+    if (!undoStack.length) entry.focus();
+  });
+  $('undo-close').addEventListener('click', () => {
+    undoStack.length = 0;
+    renderUndo();
+    heading.focus({ preventScroll: true });
+  });
+  $('clear-done').addEventListener('click', () => {
+    removeTodos((t) => t.done);
+    if (undoStack.length) $('undo-button').focus();
+  });
+
+  // ---- 書き出しと読み込み ----
+
+  $('export').addEventListener('click', () => {
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      categories: categories.map(({ id, name, color }) => ({ id, name, color })),
+      todos,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = el('a', { href: url, download: `todo-backup-${dateString(new Date())}.json` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    say(`${todos.length}件を書き出しました。`);
+  });
+
+  $('import').addEventListener('click', () => $('import-file').click());
+  $('import-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setNotice('import', '');
+    say('');
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      setNotice('import', 'ファイルを開けませんでした。既存の TODO は変更していません。');
+      return;
+    } finally {
+      e.target.value = '';
+    }
+    const { items, categories: incoming, problems, legacy } = parseData(text);
+    if (problems.length) {
+      const more = problems.length > 1 ? `(ほか${problems.length - 1}件の問題)` : '';
+      setNotice('import', `読み込めませんでした。${problems[0]}${more}。既存の TODO は変更していません。`);
+      return;
+    }
+    let updated = 0;
+    let added = 0;
+    commit(() => {
+      // カテゴリは名前で突き合わせる。同じ名前があれば色だけを読み込んだ側に合わせる
+      const target = new Map();
+      for (const c of incoming) {
+        let match = categories.find((x) => x.name === c.name);
+        if (match) {
+          match.color = c.color ?? match.color;
+        } else {
+          match = { id: categories.some((x) => x.id === c.id) ? newId() : c.id, name: c.name, color: c.color ?? DEFAULT_COLOR };
+          categories.push(match);
+          added++;
+        }
+        target.set(c.id, match.id);
+      }
+      const existing = new Map(todos.map((t) => [t.id, t]));
+      for (const t of items) {
+        const current = existing.get(t.id);
+        if (current) updated++;
+        // 旧形式にはカテゴリの情報がないため、上書き時も既存の割り当てを残す
+        t.categories = legacy ? current?.categories ?? [] : t.categories.map((id) => target.get(id));
+      }
+      todos = mergeById(todos, items);
+    });
+    say(`${items.length}件を読み込みました(新規 ${items.length - updated}件、上書き ${updated}件${added ? `、カテゴリの追加 ${added}件` : ''})。`);
+  });
+
+  // ---- 絞り込み、並び順、その他のイベント ----
+
+  for (const radio of document.querySelectorAll('input[name="filter"]')) {
+    radio.addEventListener('change', () => {
+      settings.filter = radio.value;
+      saveSettings();
+      render();
+    });
+  }
+  $('sort').addEventListener('change', (e) => {
+    settings.sort = e.target.value;
+    saveSettings();
+    render();
+  });
+  $('category-filter').addEventListener('change', (e) => {
+    settings.category = e.target.value;
+    saveSettings();
+    render();
+  });
+  $('search').addEventListener('input', render);
+
+  document.addEventListener('compositionstart', () => { composing = true; });
+  document.addEventListener('compositionend', () => {
+    composing = false;
+    if (renderPending) setTimeout(render);
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === DATA_KEY) receive(e.newValue);
+  });
+  channel?.addEventListener('message', (e) => receive(e.data));
+
+  // 開いたまま日付が変わったら、期限の表示を更新する
+  const refreshDay = () => {
+    if (!document.hidden && dateString(new Date()) !== renderedDay) render();
+  };
+  setInterval(refreshDay, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      persist();
+    } else {
+      refreshDay();
+      if (ready) flushDb();       // 届かなかった他のタブの変更を読み直す
+    }
+  });
+  window.addEventListener('pagehide', persist);
+
+  // ---- 起動 ----
+
+  function legacyKeys() {
+    try {
+      return Object.keys(localStorage).filter((k) => k === `${LEGACY_PREFIX}settings` || k.startsWith(`${LEGACY_PREFIX}draft:`));
+    } catch {
+      return [];
+    }
+  }
+
+  // 旧版の設定と下書きを、最も古い番号で取り込む
+  function readLegacy() {
+    const cells = new Map();
+    for (const key of legacyKeys()) {
+      try {
+        const v = JSON.parse(localStorage.getItem(key));
+        if (!isObject(v)) continue;
+        if (key.startsWith(`${LEGACY_PREFIX}draft:`)) cells.set(key.slice(LEGACY_PREFIX.length), { v, s: ZERO });
+        else for (const name of Object.keys(settings)) if (name in v) cells.set(`settings:${name}`, { v: v[name], s: ZERO });
+      } catch {
+        // 読めないものは引き継がない
+      }
+    }
+    if (cells.size) absorb({ ...EMPTY, cells });
+  }
+
+  async function start() {
+    readLocal();
+    readLegacy();
+    await flushDb();              // IndexedDB を読み、控えと統合して書き戻す
+
+    ready = true;
+    loadSettings();
+    refresh();
+    document.querySelector(`input[name="filter"][value="${settings.filter}"]`).checked = true;
+    $('sort').value = settings.sort;
+    if (corrupt?.kept) noteCorruption(corrupt.kept, corrupt.key);
+    else if (corrupt) setNotice('load', '保存データの一部または全部が壊れています。退避にも失敗したため、元のデータを残したまま保存を止めています。必要な内容は JSON に書き出してください。');
+    $('loading').hidden = true;
+    $('main').hidden = false;
+    render();
+    restoreDrafts();
+    writeLocal();
+    if (!covered(doc, savedDb) || needsSave) save();
+    if (localFailed && dbFailed && !corrupt) {
+      setNotice('load', 'ブラウザの保存領域を利用できません。このページを閉じると TODO は失われます。');
+    }
+    updateStatus();
+    if (savedLocal === doc || savedDb === doc) {
+      for (const key of legacyKeys()) localStorage.removeItem(key);
+    }
+  }
+  start();
+})();
+</script>
+</body>
+</html>
