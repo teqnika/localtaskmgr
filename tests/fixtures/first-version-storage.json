@@ -1,0 +1,5 @@
+{
+  "local-todo:data": "{\"version\":1,\"todos\":[{\"id\":\"e756a662-6aa3-49f9-9bb7-0711d2fd45fd\",\"title\":\"旧々\",\"due\":\"\",\"priority\":\"mid\",\"memo\":\"\",\"done\":false,\"createdAt\":1798184043786}]}",
+  "local-todo:settings": "{\"filter\":\"all\",\"sort\":\"due\"}",
+  "local-todo:draft:add": "{\"title\":\"旧々下書き\",\"due\":\"\",\"priority\":\"mid\"}"
+}

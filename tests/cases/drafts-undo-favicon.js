@@ -1,0 +1,226 @@
+// 2つのタブの下書き、削除の取り消し、画面下の通知、Favicon
+const http = require('http');
+const { FILE, SOURCE: source, launch, fileUrl, appUrl, shot, ok, main } = require('../lib/support');
+
+main(async () => {
+  const APP = await appUrl();
+  const browser = await launch();
+  const errors = [];
+  const watch = (c) => { c.setDefaultTimeout(5000); c.on('page', (p) => { p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (/error|warning/.test(m.type())) errors.push(m.text()); }); }); return c; };
+  const context = async (o = {}) => watch(await browser.newContext(o));
+  const open = async (c, init) => { const p = await c.newPage(); if (init) await p.addInitScript(init); await p.goto(APP); await p.waitForSelector('#main:not([hidden])'); return p; };
+  const shut = async (p) => { const d = p.waitForEvent('close'); await p.close({ runBeforeUnload: true }); await d; };
+  const titles = async (p) => (await p.locator('.title').allTextContents()).sort().join();
+  const add = async (p, t) => { await p.fill('#add-title', t); await p.press('#add-title', 'Enter'); };
+  const manage = (p) => p.evaluate(() => { document.querySelector('#categories').open = true; });
+  const saved = (p) => p.waitForTimeout(600);        // 下書きの保存と、別タブへの反映を待つ
+  const edit = (p, t) => p.click(`[aria-label="編集: ${t}"]`);
+  const run = async (name, o, fn) => { const c = await context(o); try { await fn(c); } catch (e) { ok(`${name}: 途中で止まらない`, false, String(e.message).split('\n')[0]); } await c.close(); };
+
+  // ---- 1. 2つのタブの下書き ----
+  for (const [name, input, submit, other] of [
+    ['追加フォーム', '#add-title', '#add-form button[type=submit]', async (p) => { await p.fill('#add-due', '2027-05-06'); await p.selectOption('#add-priority', 'high'); }],
+    ['カテゴリ名の欄', '#category-name', '#category-form button', null],
+  ]) {
+    await run(`${name}・別の内容`, {}, async (c) => {
+      let a = await open(c); const b = await open(c); await manage(a); await manage(b);
+      await a.fill(input, 'Aの入力'); if (other) await other(a); await saved(a);
+      await b.fill(input, 'Bの入力'); await saved(b);
+      await b.click(submit); await saved(a);
+      const rest = async () => await a.inputValue(input) === 'Aの入力' && (!other || (await a.inputValue('#add-due') === '2027-05-06' && await a.inputValue('#add-priority') === 'high'));
+      ok(`${name}: 別の内容なら、片方で追加しても入力が残る`, await rest(), await a.inputValue(input));
+      ok(`${name}: 追加した側は空になる`, await b.inputValue(input) === '');
+      await shut(a); await shut(b); a = await open(c);
+      ok(`${name}: 残った入力を開き直して復元できる`, await rest(), await a.inputValue(input));
+    });
+    await run(`${name}・通知がまとめて届く`, {}, async (c) => {
+      // B の保存と追加の通知が届かず、次に保存先を読んだときに結果だけを見る場合
+      const deaf = () => { window.addEventListener('storage', (e) => e.stopImmediatePropagation(), true); BroadcastChannel.prototype.addEventListener = () => {}; };
+      const a = await open(c, deaf); const b = await open(c); await manage(a); await manage(b);
+      await a.fill(input, 'Aの入力'); await saved(a); await b.fill(input, 'Bの入力'); await saved(b); await b.click(submit); await saved(b);
+      await a.selectOption('#sort', 'due'); await saved(a);
+      ok(`${name}: 追加の結果だけが後から届いても入力が残る`, await a.inputValue(input) === 'Aの入力', await a.inputValue(input));
+    });
+    await run(`${name}・同じ下書き`, {}, async (c) => {
+      const a = await open(c); await manage(a); await a.fill(input, '共通の下書き'); await saved(a);
+      const b = await open(c); await manage(b); const both = await b.inputValue(input) === '共通の下書き';
+      await b.click(submit); await saved(a);
+      ok(`${name}: 同じ下書きなら、もう片方も空になる`, both && await a.inputValue(input) === '');
+      await shut(a); await shut(b); const d = await open(c);
+      ok(`${name}: 同じ下書きは復活しない`, await d.inputValue(input) === '');
+    });
+  }
+  for (const end of ['保存', 'キャンセル']) {
+    await run(`編集フォーム・${end}`, {}, async (c) => {
+      let a = await open(c); await add(a, '対象'); await saved(a); const b = await open(c);
+      await edit(a, '対象'); await a.fill('.edit textarea', 'Aのメモ'); await saved(a);
+      await edit(b, '対象'); await b.fill('.edit input[type=text]', 'Bの題名'); await saved(b);
+      await b.locator('.edit').getByRole('button', { name: end }).click(); await saved(a);
+      const shown = await a.inputValue('.edit textarea') === 'Aのメモ';
+      await shut(a); await shut(b); a = await open(c);
+      ok(`編集フォーム: 別のタブで${end}しても、こちらの入力が残り復元できる`, shown && await a.locator('.edit').count() === 1 && await a.inputValue('.edit textarea') === 'Aのメモ');
+    });
+  }
+  await run('カテゴリの編集欄', {}, async (c) => {
+    const box = '#category-list form input[type=text]';
+    let a = await open(c); await manage(a); await a.fill('#category-name', '分類'); await a.press('#category-name', 'Enter'); await saved(a);
+    const b = await open(c); await manage(b);
+    await a.click('[aria-label="カテゴリを編集: 分類"]'); await a.fill(box, 'Aの名前'); await saved(a);
+    await b.click('[aria-label="カテゴリを編集: 分類"]'); await b.locator('#category-list form').getByLabel('茶').check(); await saved(b);
+    await b.locator('#category-list form').getByRole('button', { name: '保存' }).click(); await saved(a);
+    await shut(a); await shut(b); a = await open(c);
+    ok('カテゴリの編集欄: 別のタブで保存しても、こちらの入力を復元できる', await a.locator(box).count() === 1 && await a.inputValue(box) === 'Aの名前');
+  });
+
+  // 復元しただけのタブは、古い途中の内容を保存し直さない
+  const box = '#category-list form input[type=text]';
+  const makeCategory = async (p) => { await manage(p); await p.fill('#category-name', '分類'); await p.press('#category-name', 'Enter'); };
+  const fields = [
+    ['追加欄', '#add-title', null, null],
+    ['新しいカテゴリ名', '#category-name', manage, null],
+    ['TODO の編集欄', '.edit textarea', (p) => edit(p, '対象'), (p) => add(p, '対象')],
+    ['カテゴリの編集欄', box, (p) => p.click('[aria-label="カテゴリを編集: 分類"]'), makeCategory],
+  ];
+  const submit = (p, input) => p.locator(input).locator('xpath=ancestor::form').locator('button[type=submit]').click();
+  // 開き直したときに、復元された入力が何もないこと
+  const clean = async (c) => { const p = await open(c); const left = [await p.inputValue('#add-title'), await p.inputValue('#category-name'), await p.locator('.edit').count(), await p.locator(box).count(), await p.textContent('#message')]; return [left.join() === ',,0,0,', left.join()]; };
+  for (const [name, input, begin, prepare] of fields) {
+    await run(`${name}・復元しただけのタブ`, {}, async (c) => {
+      const a = await open(c); await prepare?.(a); await begin?.(a); await a.fill(input, 'abc'); await saved(a);
+      const b = await open(c); const restored = await b.inputValue(input) === 'abc';
+      await a.fill(input, 'abcdef'); await saved(a); await submit(a, input); await saved(b);
+      const emptied = prepare ? true : await b.inputValue(input) === '';
+      await shut(a); await shut(b); const [none, left] = await clean(c);
+      ok(`${name}: 復元しただけのタブが、書き足す前の内容を残さない`, restored && emptied && none, JSON.stringify([restored, emptied, left]));
+    });
+    await run(`${name}・復元後に入力したタブ`, {}, async (c) => {
+      const a = await open(c); await prepare?.(a); await begin?.(a); await a.fill(input, 'abc'); await saved(a);
+      const b = await open(c); await b.fill(input, 'Bで書き換え'); await saved(b);
+      await a.fill(input, 'abcdef'); await saved(a); await submit(a, input); await saved(b);
+      await shut(a); await shut(b); const d = await open(c);
+      ok(`${name}: 復元後に自分で入力した内容は残り、復元できる`, await d.locator(input).count() === 1 && await d.inputValue(input) === 'Bで書き換え');
+    });
+  }
+  await run('追加後に別タブの下書きを復元', {}, async (c) => {
+    // 一度追加して「入力した」記録が消えたタブで、他のタブの下書きが追加される場合
+    const b = await open(c); await add(b, '先に追加'); await saved(b); const a = await open(c);
+    await a.fill('#add-title', 'abc'); await saved(a); await a.fill('#add-title', 'abcdef'); await saved(a); await a.click('#add-form button[type=submit]'); await saved(b);
+    await shut(a); await shut(b); const [none, left] = await clean(c); ok('追加済みのタブは、他のタブの下書きを残さない', none, left);
+  });
+  await run('復元した編集を削除して元に戻す', {}, async (c) => {
+    const a = await open(c); await add(a, '対象'); await a.click('.item .status', { button: 'right' }); await edit(a, '対象'); await a.fill('.edit textarea', 'abc'); await saved(a);
+    const b = await open(c); await b.click('#clear-done'); await b.click('#undo-button'); await saved(b);
+    const back = await b.inputValue('.edit textarea') === 'abc';
+    await a.fill('.edit textarea', 'abcdef'); await saved(a); await submit(a, '.edit textarea'); await saved(b);
+    await shut(a); await shut(b); const [none, left] = await clean(c);
+    ok('復元しただけの編集は、削除して元に戻しても古い内容を残さない', back && none, JSON.stringify([back, left]));
+  });
+  await run('入力した編集を削除して元に戻す', {}, async (c) => {
+    const a = await open(c); await add(a, '対象'); await a.click('.item .status', { button: 'right' }); await edit(a, '対象'); await a.fill('.edit textarea', 'Aのメモ'); await a.click('#clear-done'); await a.click('#undo-button'); await saved(a);
+    const b = await open(c); await b.fill('.edit textarea', 'Bのメモ'); await saved(b); await submit(b, '.edit textarea'); await saved(a);
+    await shut(a); await shut(b); const d = await open(c);
+    ok('自分で入力した編集は、元に戻した後も別のタブの保存で失われない', await d.locator('.edit').count() === 1 && await d.inputValue('.edit textarea') === 'Aのメモ');
+  });
+  await run('復元しただけのタブでカテゴリが消えた', {}, async (c) => {
+    const a = await open(c); await makeCategory(a); await a.locator('#add-categories').getByLabel('分類').check(); await a.fill('#add-title', 'abc'); await saved(a);
+    const b = await open(c); await manage(b); await a.fill('#add-title', 'abcdef'); await saved(a); await shut(a);
+    await b.click('[aria-label="カテゴリを削除: 分類"]'); await saved(b); await shut(b); const d = await open(c);
+    ok('復元しただけのタブが、カテゴリの削除をきっかけに新しい下書きを上書きしない', await d.inputValue('#add-title') === 'abcdef', await d.inputValue('#add-title'));
+  });
+
+  // ---- 2. 編集中の削除と「元に戻す」 ----
+  await run('一括削除', {}, async (c) => {
+    let p = await open(c); await manage(p);
+    for (const n of ['甲', '乙']) { await p.fill('#category-name', n); await p.press('#category-name', 'Enter'); }
+    await p.locator('#add-categories').getByLabel('甲').check(); await add(p, '済1'); await add(p, '済2'); await add(p, '未完了');
+    for (const t of ['済1', '済2']) await p.locator('.item', { hasText: t }).locator('.status').click({ button: 'right' });
+    await edit(p, '済1'); let f = p.locator('.edit');
+    await f.locator('input[type=text]').fill('題名の途中'); await f.locator('input[type=date]').fill('2027-08-09'); await f.locator('select').selectOption('low'); await f.locator('textarea').fill('メモの途中');
+    await f.getByLabel('甲').uncheck(); await f.getByLabel('乙').check();
+    await p.click('#clear-done'); const gone = await titles(p) === '未完了' && await p.locator('.edit').count() === 0;
+    await p.click('#undo-button');
+    const back = async () => await p.locator('.edit').count() === 1 && await f.locator('input[type=text]').inputValue() === '題名の途中' && await f.locator('input[type=date]').inputValue() === '2027-08-09'
+      && await f.locator('select').inputValue() === 'low' && await f.locator('textarea').inputValue() === 'メモの途中' && !await f.getByLabel('甲').isChecked() && await f.getByLabel('乙').isChecked();
+    ok('一括削除を元に戻すと、TODO と編集中の全項目が戻る', gone && await titles(p) === ['済1', '済2', '未完了'].sort().join() && await back());
+    await shut(p); p = await open(c); f = p.locator('.edit');
+    ok('戻した編集内容は、直後に閉じても復元できる', await back());
+    if (await f.count()) await f.getByRole('button', { name: '保存' }).click();
+    ok('戻した編集内容を保存できる', await titles(p) === ['題名の途中', '済2', '未完了'].sort().join(), await titles(p));
+  });
+  await run('個別の削除', {}, async (c) => {
+    const p = await open(c); await add(p, '対象'); await edit(p, '対象');
+    ok('編集中の TODO の削除ボタンは出ない(個別の削除では失われない)', !await p.locator('[aria-label="削除: 対象"]').isVisible());
+    await p.locator('.edit').getByRole('button', { name: 'キャンセル' }).click(); await p.click('[aria-label="削除: 対象"]'); await p.click('#undo-button');
+    ok('編集していなければ、元に戻しても編集欄は開かない', await titles(p) === '対象' && await p.locator('.edit').count() === 0);
+  });
+
+  // ---- 3. 通知が多いときの「元に戻す」 ----
+  for (const [width, height] of [[360, 640], [360, 400], [740, 340], [1000, 700]]) {
+    await run(`通知 ${width}x${height}`, { viewport: { width, height } }, async (c) => {
+      // 壊れたデータ・読み込み失敗・保存失敗の通知を重ねる
+      const p = await open(c, () => {
+        if (!sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem('local-todo:data', '{broken'); }
+        window.fail = () => { Storage.prototype.setItem = () => { throw new Error('quota'); }; IDBObjectStore.prototype.put = () => { throw new Error('quota'); }; };
+      });
+      await add(p, '消す'); await saved(p); await p.evaluate(() => window.fail());
+      await p.setInputFiles('#import-file', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+      await p.click('[aria-label="削除: 消す"]'); await saved(p);
+      const m = await p.evaluate(() => {
+        const hit = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === document.querySelector(q); };
+        // 通知のうち、スクロール領域の外に切り取られて見えない部分は除いて比べる
+        const box = (e) => e.getBoundingClientRect(); const area = box(document.querySelector('#notices').parentElement); const undo = box(document.querySelector('#undo'));
+        const overlap = [...document.querySelectorAll('.notice')].map(box).some((n) => Math.min(n.bottom, area.bottom) > undo.top + 0.5 && Math.max(n.top, area.top) < undo.bottom - 0.5);
+        return { overlap, notices: document.querySelectorAll('.notice').length, undo: hit('#undo-button'), close: hit('#undo-close'), dock: document.querySelector('#dock').getBoundingClientRect().height / innerHeight, wide: document.documentElement.scrollWidth <= innerWidth };
+      });
+      ok(`${width}x${height}: 通知${m.notices}件でも「元に戻す」が見えて押せ、見えている通知と重ならない`, m.notices === 3 && !m.overlap && m.undo && m.close && m.dock <= 0.61 && m.wide, JSON.stringify(m));
+      if (width === 360) await p.screenshot({ path: shot(`undo-${height}.png`) });
+      const b = await p.locator('#undo-button').boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      ok(`${width}x${height}: 押すと元に戻る`, await titles(p) === '消す');
+      const n = await p.locator('.notice').count(); await p.locator('#notices').getByText('閉じる').last().click();
+      ok(`${width}x${height}: 隠れた通知もスクロールして閉じられる`, await p.locator('.notice').count() === n - 1);
+    });
+  }
+
+  // ---- 4. Favicon ----
+  const csp = source.match(/Content-Security-Policy" content="([^"]*)"/)[1];
+  ok('CSP に足したのは img-src data: だけ', csp === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:", csp);
+  const icons = [...source.matchAll(/<link\b[^>]*rel="([^"]*icon[^"]*)"[^>]*href="([^"]*)"/g)];
+  ok('アイコンは SVG の data: URI が1つだけ', icons.length === 1 && icons[0][1] === 'icon' && icons[0][2].startsWith('data:image/svg+xml,'));
+  // headless shell は Favicon を読まないため、通常の Chromium(新しい headless)で、対照のページと比べる
+  let full = null;
+  try { full = await launch({ channel: 'chromium' }); } catch (e) { console.log('INFO 通常の Chromium を起動できない:', String(e.message).split('\n')[0]); }
+  const asked = [];
+  const server = http.createServer((q, res) => {
+    asked.push(q.url); const body = { '/': source, '/control': '<!DOCTYPE html><title>対照</title>' }[q.url];
+    res.writeHead(body ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }); res.end(body);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done)); const HTTP = `http://127.0.0.1:${server.address().port}`;
+  for (const [label, b] of [['headless shell', browser], ['通常の Chromium', full]]) {
+    if (!b) continue;
+    for (const [scheme, url] of [['file://', fileUrl(FILE)], ['http', HTTP + '/']]) {
+      const c = watch(await b.newContext()); const p = await c.newPage(); const outside = []; const n = errors.length; asked.length = 0;
+      p.on('request', (q) => { if (q.url() !== url && !/^(data|blob):/.test(q.url())) outside.push(q.url()); });
+      await p.addInitScript(() => { window.csp = []; document.addEventListener('securitypolicyviolation', (e) => window.csp.push(e.violatedDirective + e.blockedURI)); });
+      await p.goto(url); await p.waitForSelector('#main:not([hidden])');
+      // 同じ CSP の下で、アイコンの画像を実際に読み込めるか
+      const size = await p.evaluate(() => new Promise((done) => { const i = new Image(); i.onload = () => done(i.width); i.onerror = () => done(0); i.src = document.querySelector('link[rel=icon]')?.href ?? ''; }));
+      await p.waitForTimeout(700); const violations = await p.evaluate(() => window.csp);
+      ok(`${label} ${scheme}: 画像を読め、CSP 違反・エラー・外部通信がない`, size > 0 && !violations.length && errors.length === n && !outside.length, JSON.stringify([size, violations, errors.slice(n), outside]));
+      if (scheme === 'http') ok(`${label} http: サーバーへのリクエストはページ本体だけ`, asked.join() === '/', asked.join());
+      await c.close();
+    }
+    asked.length = 0; const c = await b.newContext(); const p = await c.newPage(); await p.goto(HTTP + '/control'); await p.waitForTimeout(700); await c.close();
+    console.log(`INFO ${label}: アイコン指定のない対照ページのリクエスト: ${asked.join()}`);
+  }
+  await full?.close(); server.close();
+  if (icons.length) {
+    const c = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 200, height: 160 } }); const p = await c.newPage();
+    // 上段は 16px、下段は 32px。背景は左から、明るいタブ・灰色・暗いタブ・黒
+    await p.setContent(`<body style="margin:0">${[16, 32].map((n) => `<div style="display:flex">${['#ffffff', '#dee1e6', '#35363a', '#000000'].map((bg) => `<div style="width:50px;height:80px;background:${bg};display:grid;place-items:center"><img width="${n}" height="${n}" src="${icons[0][2]}"></div>`).join('')}</div>`).join('')}`);
+    const image = await p.screenshot(); await c.close();
+    const z = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await z.setContent(`<body style="margin:0"><img style="width:1000px;image-rendering:pixelated" src="data:image/png;base64,${image.toString('base64')}">`);
+    await z.screenshot({ path: shot('favicon.png') });
+  }
+  ok('コンソールエラーなし', errors.length === 0, errors.join('\n'));
+});

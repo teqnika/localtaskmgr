@@ -1,0 +1,68 @@
+# テスト
+
+Playwright で `index.html` を開き、画面と保存内容を確認します。既定では、利用者と同じく `file://` で開きます。
+
+## 準備
+
+Node.js 20 以降と git が必要です。
+
+```sh
+cd tests
+npm install
+npx playwright install chromium
+```
+
+旧版(1.0 と 1.1.0)は git の履歴から取り出します。浅い clone では、先に `git fetch --unshallow` を実行してください。
+
+## 実行
+
+`tests` フォルダーで実行します。
+
+| したいこと | コマンド |
+| --- | --- |
+| 全件 | `node run.js` |
+| 一部だけ | `node run.js links footer` |
+| http(127.0.0.1)で開く | `node run.js --http` |
+| 同時に3本ずつ | `node run.js --jobs 3` |
+| 成功した項目も表示 | `node run.js --verbose` |
+| 名前の一覧 | `node run.js --list` |
+
+別のファイルを確認するときは、環境変数 `TODO_FILE` に指定します。
+
+```sh
+TODO_FILE=/path/to/index.html node run.js
+```
+
+`storage-and-categories`、`features-and-old-tabs`、`update-from-old` は、直接実行するときに限り、環境変数 `ONLY` で名前にその文字を含む節だけに絞れます。`run.js` では無視し、常にすべての節を実行します。
+
+```sh
+ONLY=JSON node cases/features-and-old-tabs.js
+```
+
+全件の所要時間は、順に実行して約17分、`--jobs 3` で約7分が目安です(実行環境によって変わります)。同時に実行すると負荷が上がり、保存や待ち時間のタイミングに関する問題が現れやすくなります。もう一度実行して成功しても、負荷のせいと決めつけず、原因を確かめてください。
+
+画像と一時ファイルは OS の一時フォルダーに作り、終了時に消します。
+
+## 結果
+
+- 終了コードは、すべて成功なら 0、失敗や途中で止まったものがあれば 1、使い方や環境に問題があれば 2 です。
+- 直していないと分かっている失敗は「既知の失敗」として分けて数え、終了コードに含めません。対象は `lib/support.js` の `KNOWN` に、Issue の番号と一緒に書きます。成功するようになると、その旨を表示します。
+
+## 内容
+
+| 名前(`cases/`) | 確認すること |
+| --- | --- |
+| `default-due` | 期限の初期値(翌日)、日付の変わり目、下書き |
+| `drafts-undo-favicon` | 2つのタブの下書き、「元に戻す」、画面下の通知、Favicon |
+| `features-and-old-tabs` | 期限、n キー、状態、リンク、JSON と、旧版のタブとの同時使用 |
+| `footer` | 著作権表示、版番号、コミット番号 |
+| `links` | タイトルとメモの URL のリンク化 |
+| `shortcut-and-delete-button` | n キーと、「削除」ボタンの大きさ |
+| `status-button` | 状態ボタンの操作、表示、続けて押したときの動き、旧版からの更新 |
+| `storage-and-categories` | カテゴリ、複数のタブ、大量のデータ、保存先の消失と故障、繰り返しの開き直し |
+| `todos-and-categories` | 一覧、編集、カテゴリ、JSON、保存データの統合、表示の全般 |
+| `update-from-old` | 1.0 と 1.1.0 からの更新、自動書き出し、通知(版ごとに1回ずつ実行) |
+
+`lib/` は共通の処理です。`fixtures/` は、履歴にない最初の版が localStorage に保存した内容です。
+
+版番号とコミット番号は `index.html` から読むため、公開のたびに直す必要はありません。公開した版を更新元に加えるときは、`lib/support.js` の `OLD_COMMITS` にコミットを足し、使う確認(`update-from-old` は `run.js` の `VARIANTS`)に版を加えます。
