@@ -251,5 +251,27 @@ main(async () => {
     { const dir = fs.mkdtempSync(path.join(TMP, 'profile-')); let lost = 0; try { for (let i = 0; i < 8; i++) { const c = watch(await chromium.launchPersistentContext(dir)); const p = await open(c); if (i && ((await titles(p)).length !== i || await p.inputValue('#add-title') !== '途中' + (i - 1))) lost++; if (i) await p.fill('#add-title', ''); await add(p, 'R' + i); await p.fill('#add-title', '途中' + i); await shut(p); await c.close(); } } finally { fs.rmSync(dir, { recursive: true, force: true }); } eq('ブラウザごと再起動 7回の消失', lost, 0); }
   });
 
+  // 控えを使えなくして、IndexedDB だけで確かめる。控えに救われて、消失が見えなくなるのを防ぐため
+  await run('続けて変更した直後の再読み込み', async (ctx) => {
+    // __hold の間は、読み取りの往復を続けて統合を終わらせない。__saved は、このタブの書き込みのうち確定した最新の番号
+    const holdMerge = () => {
+      window.__saved = 0; const { put, getAll, get } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (v, k) { if (String(k).startsWith('tab:')) { const n = JSON.parse(v).clock; this.transaction.addEventListener('complete', () => { window.__saved = n; }); } return put.call(this, v, k); };
+      IDBObjectStore.prototype.getAll = function (...a) { const wait = () => { if (window.__hold) get.call(this, 'doc').onsuccess = wait; }; wait(); return getAll.apply(this, a); };
+    };
+    const status = (p) => p.locator('#list .status').getAttribute('data-status'), ST = ['open', 'inprogress', 'close'];
+    const press = async (p, n) => { await p.locator('#list .status').focus(); for (let i = 0; i < n; i++) await p.keyboard.press('Enter'); };
+    { const c = await ctx(); await c.addInitScript(breaker, ['ls']); await c.addInitScript(holdMerge); const p = await open(c); await add(p, 'A'); await settle(p);
+      const start = await p.evaluate(() => window.__saved); await p.evaluate(() => { window.__hold = true; }); await press(p, 5);
+      eq('統合が終わらなくても、最後の変更まで確定する', await p.waitForFunction((n) => window.__saved === n, start + 5, { timeout: 3000 }).then(() => true, () => false), true);
+      await reload(p); eq('統合の途中で再読み込みしても、最後の変更が残る', await status(p), ST[5 % 3]);
+      await p.evaluate(() => { window.__hold = true; }); const was = ST.indexOf(await status(p)); await press(p, 4); await p.evaluate(() => { window.__hold = false; }); await settle(p);
+      const kept = await idb(c, {}); eq('取り消した統合は後でやり直す', [Object.keys(kept).filter((k) => k.startsWith('tab:')), JSON.parse(kept.doc).clock], [[], await p.evaluate(() => window.__saved)]);
+      await reload(p); eq('やり直した統合の内容', await status(p), ST[(was + 4) % 3]); eq('保存失敗の通知は出ない', (await notice(p)).includes('保存できませんでした'), false); }
+    { const c = await ctx(); await c.addInitScript(breaker, ['ls']); const p = await open(c); await add(p, 'A'); await settle(p); let lost = 0, now = 0;
+      for (let i = 0; i < CYCLES; i++) { const n = 2 + (i * 7) % 7; await press(p, n); await reload(p); const got = ST.indexOf(await status(p)); if (got !== (now + n) % 3) lost++; now = got; }
+      eq(`続けて切り替えて直ちに再読み込み ${CYCLES}回の消失`, lost, 0); }
+  });
+
   finish();
 });

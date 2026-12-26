@@ -341,8 +341,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.2.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = 'f4aa7a1';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.2.1';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   const BACKUP_KEY = 'local-todo:backup'; // 更新前の書き出しを済ませた版
   const DATA_KEY = 'local-todo:data';
@@ -932,9 +932,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return Promise.race([opening, new Promise((resolve) => { setTimeout(resolve, DB_TIMEOUT, null); })]);
   }
 
-  // 閉じる直前でも届くよう、読み取りを待たずに自分の内容を別キーへ書き、すぐ確定する。統合は次の flushDb が行う
+  let cancelMerge = null;         // 確定前の統合を取り消す
+
+  // 閉じる直前でも届くよう、読み取りを待たずに自分の内容を別キーへ書き、すぐ確定する。統合は次の flushDb が行う。
+  // 統合は読み取りの往復が済むまで後の書き込みを待たせ、その間にページが閉じると、待っていた書き込みもすべて失われる。
+  // そのため、先に取り消す
   function writeTabCopy() {
     if (!db) return;
+    cancelMerge?.();
     const target = doc;
     try {
       const tx = db.transaction(STORE, 'readwrite');
@@ -947,7 +952,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     }
   }
 
-  // 1つのトランザクションで最新を読み、このタブの変更を重ねて書く。取り込んだ変化があれば true
+  // 1つのトランザクションで最新を読み、このタブの変更を重ねて書く。
+  // pulled: 取り込んだ変化があるか / canceled: 新しい書き込みを優先して取り消したか
   function mergeIntoDb() {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
@@ -958,6 +964,15 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       let pulled = false;
       let target;
       let corruptDbKey = '';
+      let canceled = false;
+      cancelMerge = () => {
+        try {
+          tx.abort();
+          canceled = true;
+        } catch {
+          // すでに確定に入っているので、後の書き込みを待たせない
+        }
+      };
       const keepLocal = corrupt && !corrupt.inDb ? corrupt : null;
       copies.onsuccess = () => {
         try {
@@ -981,6 +996,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         }
       };
       tx.oncomplete = () => {
+        cancelMerge = null;
         savedDb = target;
         const first = keepLocal && !keepLocal.kept;
         if (keepLocal) {
@@ -989,9 +1005,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         }
         if (ready && (corruptDbKey || first)) noteCorruption('IndexedDB', corruptDbKey || keepLocal.key);
         else if (corruptDbKey) corrupt ??= { raw: '', key: corruptDbKey, kept: 'IndexedDB', inDb: true };
-        resolve(pulled);
+        resolve({ pulled, canceled });
       };
-      tx.onabort = () => reject(tx.error);
+      tx.onabort = () => {
+        cancelMerge = null;
+        if (canceled) resolve({ pulled, canceled });
+        else reject(tx.error);
+      };
     });
   }
 
@@ -1079,8 +1099,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         try {
           if (!db && !await openDb()) throw new Error('IndexedDB を開けません');
           if (!updateChecked) await checkUpdateInDb();
-          pulled = await mergeIntoDb();
-          dbFailed = false;
+          const result = await mergeIntoDb();
+          pulled = result.pulled;
+          if (!result.canceled) dbFailed = false;
         } catch (e) {
           // 書き込みだけの失敗なら接続を残し、復旧直後に閉じても writeTabCopy で書けるようにする
           if (e?.name === 'InvalidStateError') db = null;
