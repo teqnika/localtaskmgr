@@ -12,7 +12,7 @@ npm install
 npx playwright install chromium
 ```
 
-旧版(1.0 と 1.1.0)は git の履歴から取り出します。浅い clone では、先に `git fetch --unshallow` を実行してください。
+旧版(1.0、1.1.0、1.2.0、1.2.1)は git の履歴から取り出します。浅い clone では、先に `git fetch --unshallow` を実行してください。
 
 ## 実行
 
@@ -52,16 +52,18 @@ ONLY=JSON node cases/features-and-old-tabs.js
 
 | 名前(`cases/`) | 確認すること |
 | --- | --- |
+| `add-dialog` | 「TODO を追加」の入力画面の開閉、フォーカス、入力と下書きの保持、背景の操作、狭い画面と低い画面 |
 | `default-due` | 期限の初期値(翌日)、日付の変わり目、下書き |
 | `drafts-undo-favicon` | 2つのタブの下書き、「元に戻す」、画面下の通知、Favicon |
-| `features-and-old-tabs` | 期限、n キー、状態、リンク、JSON と、旧版のタブとの同時使用 |
-| `footer` | 著作権表示、版番号、コミット番号 |
+| `features-and-old-tabs` | 期限、n キー、状態、状態の印の掃除、リンク、JSON と、旧版のタブとの同時使用 |
+| `footer` | 著作権表示、版番号、コミット番号、リポジトリへのリンク |
 | `links` | タイトルとメモの URL のリンク化 |
-| `shortcut-and-delete-button` | n キーと、「削除」ボタンの大きさ |
-| `status-button` | 状態ボタンの操作、表示、続けて押したときの動き、旧版からの更新 |
+| `rows-and-sort` | 行のカテゴリでの絞り込み、タイトルとカテゴリ名を押して編集、長い URL の短い表示、並び順の初期値と旧版で保存した並び順 |
+| `shortcut-and-delete-button` | n キーと、削除ボタン(アイコン)の大きさ、名前、色 |
+| `status-button` | 状態ボタンの操作、表示、続けて押したときの動き、件数、空白だけのメモ、旧版からの更新 |
 | `storage-and-categories` | カテゴリ、複数のタブ、大量のデータ、保存先の消失と故障、繰り返しの開き直し |
 | `todos-and-categories` | 一覧、編集、カテゴリ、JSON、保存データの統合、表示の全般 |
-| `update-from-old` | 1.0 と 1.1.0 からの更新、自動書き出し、通知(版ごとに1回ずつ実行) |
+| `update-from-old` | 1.0、1.1.0、1.2.0、1.2.1 からの更新、自動書き出し、通知(版ごとに1回ずつ実行) |
 
 `lib/` は共通の処理です。`fixtures/` は、履歴にない最初の版が localStorage に保存した内容です。
 

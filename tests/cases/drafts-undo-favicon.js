@@ -1,6 +1,6 @@
 // 2つのタブの下書き、削除の取り消し、画面下の通知、Favicon
 const http = require('http');
-const { FILE, SOURCE: source, launch, fileUrl, appUrl, shot, ok, main } = require('../lib/support');
+const { FILE, SOURCE: source, launch, fileUrl, appUrl, shot, ok, main, inAdd, fillAdd, submitAdd, openEdit } = require('../lib/support');
 
 main(async () => {
   const APP = await appUrl();
@@ -11,22 +11,24 @@ main(async () => {
   const open = async (c, init) => { const p = await c.newPage(); if (init) await p.addInitScript(init); await p.goto(APP); await p.waitForSelector('#main:not([hidden])'); return p; };
   const shut = async (p) => { const d = p.waitForEvent('close'); await p.close({ runBeforeUnload: true }); await d; };
   const titles = async (p) => (await p.locator('.title').allTextContents()).sort().join();
-  const add = async (p, t) => { await p.fill('#add-title', t); await p.press('#add-title', 'Enter'); };
+  const add = async (p, t) => { await fillAdd(p, '#add-title', t); await submitAdd(p); };
   const manage = (p) => p.evaluate(() => { document.querySelector('#categories').open = true; });
   const saved = (p) => p.waitForTimeout(600);        // 下書きの保存と、別タブへの反映を待つ
-  const edit = (p, t) => p.click(`[aria-label="編集: ${t}"]`);
+  const edit = (p, t) => openEdit(p.locator(`[aria-label="編集: ${t}"]`));
+  // 追加欄はモーダルの中にあるため、開いて操作してから閉じる
+  const via = (p, sel, fn) => (sel.startsWith('#add-') ? inAdd(p, fn) : fn());
   const run = async (name, o, fn) => { const c = await context(o); try { await fn(c); } catch (e) { ok(`${name}: 途中で止まらない`, false, String(e.message).split('\n')[0]); } await c.close(); };
 
   // ---- 1. 2つのタブの下書き ----
   for (const [name, input, submit, other] of [
-    ['追加フォーム', '#add-title', '#add-form button[type=submit]', async (p) => { await p.fill('#add-due', '2027-05-06'); await p.selectOption('#add-priority', 'high'); }],
+    ['追加フォーム', '#add-title', '#add-form button[type=submit]', async (p) => { await fillAdd(p, '#add-due', '2027-05-06'); await inAdd(p, () => p.selectOption('#add-priority', 'high')); }],
     ['カテゴリ名の欄', '#category-name', '#category-form button', null],
   ]) {
     await run(`${name}・別の内容`, {}, async (c) => {
       let a = await open(c); const b = await open(c); await manage(a); await manage(b);
-      await a.fill(input, 'Aの入力'); if (other) await other(a); await saved(a);
-      await b.fill(input, 'Bの入力'); await saved(b);
-      await b.click(submit); await saved(a);
+      await via(a, input, () => a.fill(input, 'Aの入力')); if (other) await other(a); await saved(a);
+      await via(b, input, () => b.fill(input, 'Bの入力')); await saved(b);
+      await via(b, submit, () => b.click(submit)); await saved(a);
       const rest = async () => await a.inputValue(input) === 'Aの入力' && (!other || (await a.inputValue('#add-due') === '2027-05-06' && await a.inputValue('#add-priority') === 'high'));
       ok(`${name}: 別の内容なら、片方で追加しても入力が残る`, await rest(), await a.inputValue(input));
       ok(`${name}: 追加した側は空になる`, await b.inputValue(input) === '');
@@ -37,14 +39,14 @@ main(async () => {
       // B の保存と追加の通知が届かず、次に保存先を読んだときに結果だけを見る場合
       const deaf = () => { window.addEventListener('storage', (e) => e.stopImmediatePropagation(), true); BroadcastChannel.prototype.addEventListener = () => {}; };
       const a = await open(c, deaf); const b = await open(c); await manage(a); await manage(b);
-      await a.fill(input, 'Aの入力'); await saved(a); await b.fill(input, 'Bの入力'); await saved(b); await b.click(submit); await saved(b);
+      await via(a, input, () => a.fill(input, 'Aの入力')); await saved(a); await via(b, input, () => b.fill(input, 'Bの入力')); await saved(b); await via(b, submit, () => b.click(submit)); await saved(b);
       await a.selectOption('#sort', 'due'); await saved(a);
       ok(`${name}: 追加の結果だけが後から届いても入力が残る`, await a.inputValue(input) === 'Aの入力', await a.inputValue(input));
     });
     await run(`${name}・同じ下書き`, {}, async (c) => {
-      const a = await open(c); await manage(a); await a.fill(input, '共通の下書き'); await saved(a);
+      const a = await open(c); await manage(a); await via(a, input, () => a.fill(input, '共通の下書き')); await saved(a);
       const b = await open(c); await manage(b); const both = await b.inputValue(input) === '共通の下書き';
-      await b.click(submit); await saved(a);
+      await via(b, submit, () => b.click(submit)); await saved(a);
       ok(`${name}: 同じ下書きなら、もう片方も空になる`, both && await a.inputValue(input) === '');
       await shut(a); await shut(b); const d = await open(c);
       ok(`${name}: 同じ下書きは復活しない`, await d.inputValue(input) === '');
@@ -65,8 +67,8 @@ main(async () => {
     const box = '#category-list form input[type=text]';
     let a = await open(c); await manage(a); await a.fill('#category-name', '分類'); await a.press('#category-name', 'Enter'); await saved(a);
     const b = await open(c); await manage(b);
-    await a.click('[aria-label="カテゴリを編集: 分類"]'); await a.fill(box, 'Aの名前'); await saved(a);
-    await b.click('[aria-label="カテゴリを編集: 分類"]'); await b.locator('#category-list form').getByLabel('茶').check(); await saved(b);
+    await openEdit(a.locator('[aria-label="カテゴリを編集: 分類"]')); await a.fill(box, 'Aの名前'); await saved(a);
+    await openEdit(b.locator('[aria-label="カテゴリを編集: 分類"]')); await b.locator('#category-list form').getByLabel('茶').check(); await saved(b);
     await b.locator('#category-list form').getByRole('button', { name: '保存' }).click(); await saved(a);
     await shut(a); await shut(b); a = await open(c);
     ok('カテゴリの編集欄: 別のタブで保存しても、こちらの入力を復元できる', await a.locator(box).count() === 1 && await a.inputValue(box) === 'Aの名前');
@@ -79,24 +81,24 @@ main(async () => {
     ['追加欄', '#add-title', null, null],
     ['新しいカテゴリ名', '#category-name', manage, null],
     ['TODO の編集欄', '.edit textarea', (p) => edit(p, '対象'), (p) => add(p, '対象')],
-    ['カテゴリの編集欄', box, (p) => p.click('[aria-label="カテゴリを編集: 分類"]'), makeCategory],
+    ['カテゴリの編集欄', box, (p) => openEdit(p.locator('[aria-label="カテゴリを編集: 分類"]')), makeCategory],
   ];
-  const submit = (p, input) => p.locator(input).locator('xpath=ancestor::form').locator('button[type=submit]').click();
+  const submit = (p, input) => via(p, input, () => p.locator(input).locator('xpath=ancestor::form').locator('button[type=submit]').click());
   // 開き直したときに、復元された入力が何もないこと
   const clean = async (c) => { const p = await open(c); const left = [await p.inputValue('#add-title'), await p.inputValue('#category-name'), await p.locator('.edit').count(), await p.locator(box).count(), await p.textContent('#message')]; return [left.join() === ',,0,0,', left.join()]; };
   for (const [name, input, begin, prepare] of fields) {
     await run(`${name}・復元しただけのタブ`, {}, async (c) => {
-      const a = await open(c); await prepare?.(a); await begin?.(a); await a.fill(input, 'abc'); await saved(a);
+      const a = await open(c); await prepare?.(a); await begin?.(a); await via(a, input, () => a.fill(input, 'abc')); await saved(a);
       const b = await open(c); const restored = await b.inputValue(input) === 'abc';
-      await a.fill(input, 'abcdef'); await saved(a); await submit(a, input); await saved(b);
+      await via(a, input, () => a.fill(input, 'abcdef')); await saved(a); await submit(a, input); await saved(b);
       const emptied = prepare ? true : await b.inputValue(input) === '';
       await shut(a); await shut(b); const [none, left] = await clean(c);
       ok(`${name}: 復元しただけのタブが、書き足す前の内容を残さない`, restored && emptied && none, JSON.stringify([restored, emptied, left]));
     });
     await run(`${name}・復元後に入力したタブ`, {}, async (c) => {
-      const a = await open(c); await prepare?.(a); await begin?.(a); await a.fill(input, 'abc'); await saved(a);
-      const b = await open(c); await b.fill(input, 'Bで書き換え'); await saved(b);
-      await a.fill(input, 'abcdef'); await saved(a); await submit(a, input); await saved(b);
+      const a = await open(c); await prepare?.(a); await begin?.(a); await via(a, input, () => a.fill(input, 'abc')); await saved(a);
+      const b = await open(c); await via(b, input, () => b.fill(input, 'Bで書き換え')); await saved(b);
+      await via(a, input, () => a.fill(input, 'abcdef')); await saved(a); await submit(a, input); await saved(b);
       await shut(a); await shut(b); const d = await open(c);
       ok(`${name}: 復元後に自分で入力した内容は残り、復元できる`, await d.locator(input).count() === 1 && await d.inputValue(input) === 'Bで書き換え');
     });
@@ -104,7 +106,7 @@ main(async () => {
   await run('追加後に別タブの下書きを復元', {}, async (c) => {
     // 一度追加して「入力した」記録が消えたタブで、他のタブの下書きが追加される場合
     const b = await open(c); await add(b, '先に追加'); await saved(b); const a = await open(c);
-    await a.fill('#add-title', 'abc'); await saved(a); await a.fill('#add-title', 'abcdef'); await saved(a); await a.click('#add-form button[type=submit]'); await saved(b);
+    await fillAdd(a, '#add-title', 'abc'); await saved(a); await fillAdd(a, '#add-title', 'abcdef'); await saved(a); await inAdd(a, () => a.click('#add-form button[type=submit]')); await saved(b);
     await shut(a); await shut(b); const [none, left] = await clean(c); ok('追加済みのタブは、他のタブの下書きを残さない', none, left);
   });
   await run('復元した編集を削除して元に戻す', {}, async (c) => {
@@ -122,8 +124,8 @@ main(async () => {
     ok('自分で入力した編集は、元に戻した後も別のタブの保存で失われない', await d.locator('.edit').count() === 1 && await d.inputValue('.edit textarea') === 'Aのメモ');
   });
   await run('復元しただけのタブでカテゴリが消えた', {}, async (c) => {
-    const a = await open(c); await makeCategory(a); await a.locator('#add-categories').getByLabel('分類').check(); await a.fill('#add-title', 'abc'); await saved(a);
-    const b = await open(c); await manage(b); await a.fill('#add-title', 'abcdef'); await saved(a); await shut(a);
+    const a = await open(c); await makeCategory(a); await inAdd(a, () => a.locator('#add-categories').getByLabel('分類').check()); await fillAdd(a, '#add-title', 'abc'); await saved(a);
+    const b = await open(c); await manage(b); await fillAdd(a, '#add-title', 'abcdef'); await saved(a); await shut(a);
     await b.click('[aria-label="カテゴリを削除: 分類"]'); await saved(b); await shut(b); const d = await open(c);
     ok('復元しただけのタブが、カテゴリの削除をきっかけに新しい下書きを上書きしない', await d.inputValue('#add-title') === 'abcdef', await d.inputValue('#add-title'));
   });
@@ -132,7 +134,7 @@ main(async () => {
   await run('一括削除', {}, async (c) => {
     let p = await open(c); await manage(p);
     for (const n of ['甲', '乙']) { await p.fill('#category-name', n); await p.press('#category-name', 'Enter'); }
-    await p.locator('#add-categories').getByLabel('甲').check(); await add(p, '済1'); await add(p, '済2'); await add(p, '未完了');
+    await inAdd(p, () => p.locator('#add-categories').getByLabel('甲').check()); await add(p, '済1'); await add(p, '済2'); await add(p, '未完了');
     for (const t of ['済1', '済2']) await p.locator('.item', { hasText: t }).locator('.status').click({ button: 'right' });
     await edit(p, '済1'); let f = p.locator('.edit');
     await f.locator('input[type=text]').fill('題名の途中'); await f.locator('input[type=date]').fill('2027-08-09'); await f.locator('select').selectOption('low'); await f.locator('textarea').fill('メモの途中');

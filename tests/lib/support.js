@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, '..', '..');
 const FILE = path.resolve(process.env.TODO_FILE || path.join(ROOT, 'index.html'));   // 確認する対象
 const HTTP = process.argv.includes('--http');
-const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c' };
+const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b' };
 // 直すまで失敗すると分かっている確認。実際の値まで同じときだけ、既知の失敗として数える
 const KNOWN = [
   { from: '1.0', name: '[同じ ID の両方を 1.0 で削除] 両方とも復活しない: localStorage が削除前', got: '[["T-1","T-2"],["カテゴリ"]]', issue: 9 },
@@ -89,6 +89,25 @@ const dirUrl = async (dir) => (HTTP ? serve((url) => {
   return url !== '/' && fs.existsSync(file) ? fs.readFileSync(file) : undefined;
 }) : `${fileUrl(dir)}/`);
 
+// 1.3.0 から、追加の入力欄はモーダル(#add-dialog)の中にある。#add-open がない旧版では、どれも欄を直接操作する
+const openAdd = async (p) => { if (await p.locator('#add-open').count() && !await p.locator('#add-dialog').evaluate((d) => d.open)) await p.click('#add-open'); };
+// 入力を残したまま閉じ、一覧を操作できるようにする
+const closeAdd = async (p) => { if (await p.locator('#add-dialog[open]').count()) await p.keyboard.press('Escape'); };
+const inAdd = async (p, fn) => { await openAdd(p); await fn(); await closeAdd(p); };
+const fillAdd = (p, sel, value) => inAdd(p, () => p.fill(sel, value));
+// Enter で追加する。検証エラーで開いたままなら閉じる
+const submitAdd = (p) => inAdd(p, () => p.press('#add-title', 'Enter'));
+
+// 1.3.0 から、編集はタイトル(カテゴリは名前)を押して開く。「編集」ボタン(.reveal)は Tab で移ったときだけ見える。
+// button は「編集」ボタンの locator。旧版ではボタンを押す。タイトルにリンクがあれば、利用者と同じくキーボードで開く
+const openEdit = async (button) => {
+  const b = button.and(button.page().locator('button'));
+  if (!await b.evaluate((e) => e.classList.contains('reveal'))) return b.click();
+  const target = b.locator('xpath=ancestor::li[1]').locator('.view .title, .category-view > p').first();
+  if (await target.locator('a').count()) { await b.focus(); return b.press('Enter'); }
+  return target.click();
+};
+
 const result = { passed: 0, failed: [], known: [], fixed: [], crashed: false };
 let from = '';                    // 更新元の旧版を選ぶ確認で使う
 const setFrom = (version) => { from = version; };
@@ -128,4 +147,4 @@ async function main(body) {
   process.exitCode = result.crashed ? 2 : result.failed.length ? 1 : 0;
 }
 
-module.exports = { FILE, HTTP, SOURCE, VERSION, TMP, chromium: playwright.chromium, launch, serve, fileUrl, appUrl, dirUrl, tempDir, shot, oldVersion, setFrom, ok, eq, main };
+module.exports = { FILE, HTTP, SOURCE, VERSION, TMP, chromium: playwright.chromium, launch, serve, fileUrl, appUrl, dirUrl, tempDir, shot, oldVersion, setFrom, ok, eq, main, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit };

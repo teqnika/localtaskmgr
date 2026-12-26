@@ -97,19 +97,31 @@ button {
 button:hover:not(:disabled) { border-color: var(--text); }
 button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
 /* 押し間違いを防ぐため、隣の「編集」より小さくし、間隔を空ける */
-button.delete { min-height: 28px; margin-left: 8px; padding: 2px 8px; font-size: .8125rem; color: var(--muted); border-color: var(--line); }
+button.delete { display: inline-flex; align-items: center; min-height: 28px; margin-left: 8px; padding: 2px 8px; color: var(--muted); border-color: var(--line); }
+button.delete svg { display: block; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .field { display: block; min-width: 0; }
 .field > span { display: block; font-size: .875rem; color: var(--muted); }
 .error { color: var(--danger); font-size: .875rem; }
 /* タッチ操作だけの端末には出さない */
 .shortcut { display: none; margin-left: 10px; font-size: .8125rem; }
-.shortcut kbd { padding: 0 5px; font: inherit; border: 1px solid var(--control); border-radius: 3px; }
+.shortcut kbd { padding: 0 5px; font: inherit; border: 1px solid currentColor; border-radius: 3px; }
 @media (any-hover: hover) and (any-pointer: fine) {
   .shortcut { display: inline-block; }
 }
 
-.add { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+/* 高さが足りない画面では、dialog の中をスクロールする(既定の overflow: auto と max-height を使う) */
+.add {
+  width: min(560px, calc(100% - 24px)); padding: 14px;
+  color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+}
+.add::backdrop { background: rgb(0 0 0 / .45); }
+@media (prefers-color-scheme: dark) {
+  .add::backdrop { background: rgb(0 0 0 / .65); }
+}
+.add h2 { margin-bottom: 10px; }
+.add .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.add .buttons button { min-width: 96px; }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
 .fields .wide { grid-column: 1 / -1; }
 
@@ -149,7 +161,9 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .status[data-status="inprogress"] .mark { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
 .status[data-status="close"] { color: var(--muted); }
 .status[data-status="close"] .mark { background: currentColor; }
-.title { font-weight: 600; overflow-wrap: anywhere; }
+/* 「編集」は Tab でフォーカスしたときだけ見せる(マウスでは名前やタイトルを押す)。場所は常に取り、現れても周りを動かさない */
+.reveal:not(:focus) { opacity: 0; pointer-events: none; }
+.title { font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
 .meta { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: .875rem; color: var(--muted); }
 .meta .high { color: var(--text); font-weight: 700; }
 .meta .overdue { color: var(--danger); font-weight: 700; }
@@ -165,6 +179,8 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   max-width: 100%; padding: 1px 8px; font-size: .8125rem; overflow-wrap: anywhere;
   color: var(--tag-text); background: var(--tag-bg); border: 1px solid var(--tag-text); border-radius: 4px;
 }
+button.tag { min-height: 24px; text-align: start; }
+button.tag:hover { border-color: var(--tag-text); text-decoration: underline; }
 .picker legend { padding: 0; font-size: .875rem; color: var(--muted); }
 .options { display: flex; flex-wrap: wrap; gap: 8px; }
 .option {
@@ -183,7 +199,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .category-list > li { padding: 8px 0; border-top: 1px solid var(--line); }
 .category-list form { display: grid; gap: 10px; }
 .category-view { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.category-view p { flex: 1 1 140px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.category-view p { cursor: pointer; flex: 1 1 140px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .empty { padding: 28px 14px; text-align: center; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 
 .backup { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -216,8 +232,6 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 .undo button { flex: none; }
 
 @media (min-width: 600px) {
-  .add .fields { grid-template-columns: minmax(0, 1fr) 170px auto; }
-  .add button { min-width: 96px; }
   .tools { grid-template-columns: minmax(0, 1fr) 180px 180px; }
   .tools fieldset { grid-column: 1 / -1; }
   .view { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -226,7 +240,6 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   .actions { align-self: start; }
 }
 @media (max-width: 599px) {
-  .add button { grid-column: 1 / -1; }
   .segments label { flex: 1 1 auto; }
   .segments span { padding: 9px 4px; font-size: .9375rem; }
 }
@@ -243,10 +256,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   <p id="loading" class="message">読み込んでいます…</p>
   <main id="main" hidden>
-    <form id="add-form" class="add" novalidate autocomplete="off" aria-label="TODO を追加">
+    <button type="button" id="add-open" class="primary" aria-keyshortcuts="n">TODO を追加<span class="shortcut" aria-hidden="true"><kbd>n</kbd></span></button>
+    <dialog id="add-dialog" class="add" aria-labelledby="add-heading">
+    <h2 id="add-heading">TODO を追加</h2>
+    <form id="add-form" novalidate autocomplete="off">
       <div class="fields">
-        <label class="field wide"><span>タイトル(必須)<span class="shortcut" aria-hidden="true"><kbd>n</kbd> キーで入力</span></span>
-          <input type="text" id="add-title" aria-keyshortcuts="n" aria-required="true" aria-describedby="add-error"></label>
+        <label class="field wide"><span>タイトル(必須)</span>
+          <input type="text" id="add-title" aria-required="true" aria-describedby="add-error"></label>
         <div id="add-categories" class="wide"></div>
         <label class="field"><span>期限</span>
           <input type="date" id="add-due" max="9999-12-31" aria-describedby="add-error"></label>
@@ -256,10 +272,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
             <option value="mid" selected>中</option>
             <option value="low">低</option>
           </select></label>
-        <button type="submit" class="primary">追加</button>
       </div>
       <p id="add-error" class="error" role="alert"></p>
+      <div class="buttons">
+        <button type="button" id="add-cancel">キャンセル</button>
+        <button type="submit" class="primary">追加</button>
+      </div>
     </form>
+    </dialog>
 
     <section class="tools" aria-label="絞り込みと並び順">
       <fieldset>
@@ -268,9 +288,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
           <label><input type="radio" name="filter" value="all" checked><span>すべて</span></label>
           <!-- 値の open(未完了)と done は 1.1.0 以前の設定と同じ意味にしている -->
           <label><input type="radio" name="filter" value="open"><span>未完了</span></label>
-          <label><input type="radio" name="filter" value="status-open"><span>open</span></label>
-          <label><input type="radio" name="filter" value="inprogress"><span>inprogress</span></label>
-          <label><input type="radio" name="filter" value="done"><span>close</span></label>
+          <label><input type="radio" name="filter" value="status-open"><span>Open</span></label>
+          <label><input type="radio" name="filter" value="inprogress"><span>In-Progress</span></label>
+          <label><input type="radio" name="filter" value="done"><span>Closed</span></label>
         </div>
       </fieldset>
       <label class="field"><span>検索(タイトルとメモ)</span>
@@ -280,7 +300,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       <label class="field"><span>並び順</span>
         <select id="sort" autocomplete="off">
           <option value="created">追加順(新しい順)</option>
-          <option value="due">期限順</option>
+          <option value="due" selected>期限順</option>
           <option value="priority">優先度順</option>
         </select></label>
     </section>
@@ -319,7 +339,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     </section>
   </main>
 
-  <footer>© 2026 3x4and2 ・ <span id="app-version"></span></footer>
+  <footer>© 2026 3x4and2 ・ <span id="app-version"></span> ・ <a href="https://github.com/teqnika/localtaskmgr" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
 </div>
 
 <div id="dock" class="dock">
@@ -337,12 +357,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   </div>
 </div>
 <p id="undo-status" class="sr-only" role="status"></p>
+<template id="trash-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></template>
 
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.2.1';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '9f8dfe8';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.3.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   const BACKUP_KEY = 'local-todo:backup'; // 更新前の書き出しを済ませた版
   const DATA_KEY = 'local-todo:data';
@@ -360,6 +381,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   const DEFAULT_COLOR = 'gray';
   const FILTERS = ['all', 'open', 'status-open', 'inprogress', 'done']; // open は「未完了」(open と inprogress)
   const STATUSES = ['open', 'inprogress', 'close']; // ボタンで切り替わる順
+  const STATUS_LABELS = { open: 'Open', inprogress: 'In-Progress', close: 'Closed' }; // 画面に出す表記。保存する値は STATUSES のまま
   const STATUS_PREFIX = 'status:';
   const SORTS = ['created', 'due', 'priority'];
 
@@ -368,7 +390,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   let todos = [];
   let categories = [];            // { id, name, color }。TODO は categories に ID の配列を持つ(配列は書き換えず差し替える)
-  let settings = { filter: 'all', sort: 'created', category: 'all' }; // category は all / none / id:<カテゴリ ID>
+  let settings = { filter: 'all', sort: 'due', category: 'all' }; // category は all / none / id:<カテゴリ ID>
   let ready = false;              // 保存先を読み終え、操作できる状態になった
   const drafts = new Map();       // 下書きのキー -> { read, reset, shown, dirty, touched }。shown はこのタブが最後に保存・復元した内容(JSON)、
                                   // touched はこのタブで入力したか(復元しただけなら false)、reset は常設のフォーム(追加欄)だけが持つ
@@ -782,10 +804,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       needsSave = true;
     }
     if (!ready) return;
-    // 編集対象がなくなった下書きは破棄する
+    // 対象がなくなった下書きと状態の印は破棄する。戻した TODO は新しい記録になり、印も作り直す
     const orphaned = (key, prefix, records) => key.startsWith(prefix) && !records.has(key.slice(prefix.length));
     const stale = [...doc.cells.keys()].filter((k) =>
-      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories));
+      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories) || orphaned(k, STATUS_PREFIX, doc.todos));
     if (stale.length) {
       const cells = new Map(doc.cells);
       for (const key of stale) cells.delete(key);
@@ -1470,7 +1492,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       status = STATUSES[(STATUSES.indexOf(t.status) + by + STATUSES.length) % STATUSES.length];
       Object.assign(t, { status, done: status === 'close' });
     });
-    if (status) say(`状態を ${status} にしました。`);
+    if (status) say(`状態を ${STATUS_LABELS[status]} にしました。`);
   }
 
   // 状態ボタンを続けて押す間に行が動くと、次のクリックが別の TODO に当たる。そのため、ポインターで変えた行は、
@@ -1605,8 +1627,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const due = el('span');
     const tags = el('p', { className: 'tags' });
     const memo = el('p', { className: 'memo' });
-    const editButton = el('button', { type: 'button', textContent: '編集' });
-    const deleteButton = el('button', { type: 'button', className: 'delete', textContent: '削除' });
+    const editButton = el('button', { type: 'button', className: 'reveal', textContent: '編集' });
+    const deleteButton = deleteIconButton();
     const view = el('div', { className: 'view' },
       status.node,
       el('div', { className: 'content' }, title, el('div', { className: 'meta' }, priority, due), tags, memo),
@@ -1615,9 +1637,17 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     li.dataset.id = id;
 
     editButton.addEventListener('click', () => startEdit(id));
+    title.addEventListener('click', (e) => { if (clickToEdit(e)) startEdit(id); });
     deleteButton.addEventListener('click', () => removeTodos((t) => t.id === id));
     return { li, view, status, title, priority, due, tags, memo, editButton, deleteButton, form: null, followTodo: null };
   }
+
+  function deleteIconButton() {
+    return el('button', { type: 'button', className: 'delete', title: '削除' }, $('trash-icon').content.firstElementChild.cloneNode(true));
+  }
+
+  // リンクを押したときと、文字を選択したときは編集を始めない
+  const clickToEdit = (e) => !e.target.closest('a') && !getSelection().toString();
 
   const URL_CHAR = /[a-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/i;
   const HOST_CHAR = /[a-z0-9\-._~:%\]]/i;
@@ -1657,6 +1687,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return links;
   }
 
+  // 長い URL は、ホストまでは必ず見せ、その後ろを詰めて表示する。長さはスキームを含めて数える
+  const URL_SHOWN = 40;
+  function shortUrl(s) {
+    const keep = Math.max(/^https?:\/\/[^/?#]*/i.exec(s)[0].length, URL_SHOWN - 1);
+    return s.length <= URL_SHOWN || keep >= s.length ? s : `${s.slice(0, keep)}…`;
+  }
+
   // 内容が同じなら作り直さず、リンクのフォーカスや文字の選択を保つ
   const linkedTexts = new WeakMap();
   function setLinkedText(node, text) {
@@ -1665,7 +1702,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const parts = [];
     let at = 0;
     for (const { start, end, href } of findLinks(text)) {
-      parts.push(text.slice(at, start), el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: text.slice(start, end) }));
+      const shown = shortUrl(text.slice(start, end));
+      parts.push(text.slice(at, start), el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: shown, ...(shown !== text.slice(start, end) && { title: text.slice(start, end) }) }));
       at = end;
     }
     node.replaceChildren(...parts, text.slice(at));
@@ -1674,8 +1712,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function updateRow(row, t, today) {
     row.li.classList.toggle('done', t.done);
     row.status.node.dataset.status = t.status;
-    row.status.text.textContent = t.status;
-    row.status.node.setAttribute('aria-label', `状態 ${t.status}: ${t.title}`);
+    row.status.text.textContent = STATUS_LABELS[t.status];
+    row.status.node.setAttribute('aria-label', `状態 ${STATUS_LABELS[t.status]}: ${t.title}`);
     setLinkedText(row.title, t.title);
     row.priority.textContent = `優先度: ${PRIORITIES[t.priority]}`;
     row.priority.className = t.priority === 'high' && !t.done ? 'high' : '';
@@ -1687,11 +1725,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       ? `${overdue ? '期限切れ' : dueToday ? '今日が期限' : '期限'}: ${formatDate(t.due)}`
       : '';
     const chosen = categories.filter((c) => t.categories.includes(c.id));
-    row.tags.replaceChildren(...(chosen.length
-      ? [el('span', { className: 'sr-only', textContent: 'カテゴリ: ' }), ...chosen.flatMap((c) => [createTag(c), ' '])]
+    // 中身が同じなら作り直さず、押したタグのフォーカスを保つ
+    const tagsKey = JSON.stringify(chosen.map((c) => [c.id, c.name, c.color]));
+    if (row.tagsKey !== tagsKey) row.tags.replaceChildren(...(chosen.length
+      ? [el('span', { className: 'sr-only', textContent: 'カテゴリ: ' }), ...chosen.flatMap((c) => [createFilterTag(c), ' '])]
       : [el('span', { className: 'hint', textContent: 'カテゴリなし' })]));
+    row.tagsKey = tagsKey;
     row.followTodo?.(t);
-    row.memo.hidden = !t.memo;
+    row.memo.hidden = !t.memo.trim();
     setLinkedText(row.memo, t.memo);
     row.editButton.setAttribute('aria-label', `編集: ${t.title}`);
     row.deleteButton.setAttribute('aria-label', `削除: ${t.title}`);
@@ -1737,7 +1778,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
     const openCount = todos.filter((t) => !t.done).length;
     const doneCount = todos.length - openCount;
-    $('count').textContent = `未完了 ${openCount}件`;
+    $('count').textContent = `未完了 ${openCount}件 ・ 完了 ${doneCount}件`;
     $('clear-done').textContent = `完了済みを一括削除(${doneCount}件)`;
     $('clear-done').disabled = doneCount === 0;
     list.hidden = items.length === 0;
@@ -1749,9 +1790,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       if (active.isConnected) {
         active.focus({ preventScroll: true });
       } else if (keep.has(activeId) && !rows.get(activeId).form) {
-        // 他のタブの変更でリンクが作り直された
+        // 他のタブの変更でリンクやタグが作り直された
         const row = rows.get(activeId);
-        const link = [...row.view.querySelectorAll('a')].find((a) => a.href === active.href);
+        const link = [...row.view.querySelectorAll('a, button.tag')].find((n) => n.tagName === active.tagName
+          && (n.tagName === 'A' ? n.href === active.href : n.dataset.category === active.dataset.category));
         (link ?? row.status.node).focus({ preventScroll: true });
       } else {
         const at = previousIds.indexOf(activeId);
@@ -1772,6 +1814,20 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function createTag(c) {
     const tag = el('span', { className: 'tag', textContent: c.name });
     tag.dataset.color = c.color;
+    return tag;
+  }
+
+  // 一覧の行のタグ。押すと、そのカテゴリで絞り込む
+  function createFilterTag(c) {
+    const tag = el('button', { type: 'button', className: 'tag', textContent: c.name });
+    tag.dataset.color = c.color;
+    tag.dataset.category = c.id;
+    tag.setAttribute('aria-label', `カテゴリ ${c.name} で絞り込む`);
+    tag.addEventListener('click', () => {
+      settings.category = `id:${c.id}`;
+      saveSettings();
+      render();
+    });
     return tag;
   }
 
@@ -1859,10 +1915,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   function createCategoryRow(id) {
     const name = el('p');
-    const editButton = el('button', { type: 'button', textContent: '編集' });
-    const deleteButton = el('button', { type: 'button', className: 'delete', textContent: '削除' });
+    const editButton = el('button', { type: 'button', className: 'reveal', textContent: '編集' });
+    const deleteButton = deleteIconButton();
     const view = el('div', { className: 'category-view' }, name, editButton, deleteButton);
     editButton.addEventListener('click', () => startCategoryEdit(id));
+    name.addEventListener('click', (e) => { if (clickToEdit(e)) startCategoryEdit(id); });
     deleteButton.addEventListener('click', () => removeCategory(id));
     return { node: el('li', {}, view), view, name, editButton, deleteButton, form: null };
   }
@@ -2041,6 +2098,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   });
 
   const addForm = $('add-form');
+  const addDialog = $('add-dialog');
   blockImeSubmit(addForm);
   $('add-due').addEventListener('input', () => { dueIsDefault = false; });
   addForm.addEventListener('input', () => touchDraft(ADD_DRAFT_KEY));
@@ -2062,11 +2120,23 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     dropDraft(ADD_DRAFT_KEY);
     commit(() => todos.push(todo));
     resetAddForm();
-    $('add-title').focus();
+    addDialog.close();
     say(visibleIds.includes(todo.id) ? '追加しました。' : '追加しました(現在の絞り込みでは表示されません)。');
   });
 
-  // n キーで追加欄に移る。日本語入力がオンで文字が分からないときと、かな入力のときは、キーの位置で判断する。
+  // 閉じると、開く前にフォーカスしていた要素へ、ブラウザがフォーカスを戻す。入力内容は下書きとして残す
+  function openAddDialog() {
+    if (addDialog.open) return;
+    // 前に開いたときの検証エラーは残さない(入力内容は下書きとして残す)
+    $('add-error').textContent = '';
+    for (const input of [$('add-title'), $('add-due')]) input.removeAttribute('aria-invalid');
+    addDialog.showModal();
+    $('add-title').focus();
+  }
+  $('add-open').addEventListener('click', openAddDialog);
+  $('add-cancel').addEventListener('click', () => addDialog.close());
+
+  // n キーで追加の入力画面を開く。日本語入力がオンで文字が分からないときと、かな入力のときは、キーの位置で判断する。
   // それ以外は文字で判断し、他のキー配列で同じ位置にある別の文字は拾わない
   function isNewKey(e) {
     const key = (e.key ?? '').normalize('NFKC'); // 自動入力などが送る keydown には key がないことがある
@@ -2078,12 +2148,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (!ready || composing || e.isComposing || e.repeat || e.defaultPrevented || !isNewKey(e)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.getModifierState('AltGraph')) return;
     if (e.target.isContentEditable || e.target.matches?.(TYPING)) return;
+    if (addDialog.open) return;
     e.preventDefault();
-    const title = $('add-title');
-    title.focus({ preventScroll: true });
-    // フォーム全体が入らない高さでも、タイトル欄は必ず見せる。下の通知の分は scroll-padding で避ける
-    addForm.scrollIntoView({ block: 'nearest' });
-    title.closest('.field').scrollIntoView({ block: 'nearest' });
+    openAddDialog();
   });
 
   // draft は復元する入力途中の内容({ fields, shown })

@@ -1,6 +1,10 @@
 // タイトルとメモの URL のリンク化。外部には接続せず、遷移先は route で差し替える
 const fs = require('fs');
-const { SOURCE, launch, appUrl, eq, ok, main } = require('../lib/support');
+const { SOURCE, launch, appUrl, eq, ok, main, closeAdd, openEdit } = require('../lib/support');
+// 1.3.0 から、40文字(スキームを含む)を超える URL は、ホストまでは残して後ろを省き「…」を付けて表示する(#32)。元の URL は title に入る
+const short = (u) => { const host = /^https?:\/\/[^/?#]*/i.exec(u)[0].length; return u.length <= 40 || host >= u.length ? u : `${u.slice(0, Math.max(host, 39))}…`; };
+// 表示される文字: 本文の中の URL を、順に短い表示に置き換えたもの
+const shownText = (text, urls) => { let out = '', at = 0; for (const u of urls) { const i = text.indexOf(u, at); out += text.slice(at, i) + short(u); at = i + u.length; } return out + text.slice(at); };
 
 main(async () => {
   const APP = await appUrl();
@@ -32,8 +36,10 @@ main(async () => {
   ];
   let c = await ctx(); let p = await open(c);
   await load(p, cases.map(([text], i) => T(`t${i}`, { title: `t${i}`, memo: text })));
-  const memos = await p.locator('.item').evaluateAll((x) => Object.fromEntries(x.map((n) => { const m = n.querySelector('.memo'); return [n.dataset.id, { text: m.textContent, kinds: [...new Set([...m.querySelectorAll('*')].map((e) => e.tagName))].join(), links: [...m.querySelectorAll('a')].map((a) => [a.textContent, a.href, a.target, a.rel]) }]; })));
-  cases.forEach(([text, want], i) => { const m = memos[`t${i}`]; ok(`範囲: ${JSON.stringify(text).slice(0, 90)}`, JSON.stringify(m.links.map((l) => l[0])) === JSON.stringify(want) && m.text === text && ['', 'A'].includes(m.kinds) && m.links.every(([t, h, target, rel]) => h === new URL(t).href && target === '_blank' && rel === 'noopener noreferrer'), JSON.stringify(m)); });
+  const memos = await p.locator('.item').evaluateAll((x) => Object.fromEntries(x.map((n) => { const m = n.querySelector('.memo'); return [n.dataset.id, { text: m.textContent, kinds: [...new Set([...m.querySelectorAll('*')].map((e) => e.tagName))].join(), links: [...m.querySelectorAll('a')].map((a) => [a.textContent, a.href, a.target, a.rel, a.getAttribute('title')]) }]; })));
+  cases.forEach(([text, want], i) => { const m = memos[`t${i}`]; const orig = m.links.map((l) => l[4] ?? l[0]);
+    ok(`範囲: ${JSON.stringify(text).slice(0, 90)}`, JSON.stringify(orig) === JSON.stringify(want) && m.text === shownText(text, want) && ['', 'A'].includes(m.kinds)
+      && m.links.every(([t, h, target, rel, title], k) => t === short(orig[k]) && title === (t === orig[k] ? null : orig[k]) && h === new URL(orig[k]).href && target === '_blank' && rel === 'noopener noreferrer'), JSON.stringify(m)); });
   await p.waitForTimeout(500); eq('表示しただけでは外部へ通信しない', c.hits, []);
   ok('先読みを促す要素がなく、CSP は緩んでいない', await p.evaluate(() => !document.querySelector('link[rel*=pre], link[rel=dns-prefetch]') && document.querySelector('meta[http-equiv=Content-Security-Policy]').content === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"));
   await c.close();
@@ -43,17 +49,17 @@ main(async () => {
   await load(p, [T('a', { title, memo, createdAt: 9 }), T('b', { title: 'b', createdAt: 5 })]);
   const status = () => p.locator('[data-id=a] .status').innerText();
   const [pop] = await Promise.all([c.waitForEvent('page'), p.click('[data-id=a] .title a >> nth=0')]); await pop.waitForLoadState();
-  eq('クリックで新しいタブに開き、opener と referrer を渡さず、状態は変わらない', [pop.url(), await pop.evaluate(() => [window.opener, document.referrer]), await status(), c.hits], [`${E}/one`, [null, ''], 'open', [`${E}/one`]]); await pop.close();
-  const link = p.locator('[data-id=a] .title a').nth(1); await link.evaluate((n) => { window.menu = null; addEventListener('contextmenu', (e) => { window.menu = e.defaultPrevented; }); }); await link.click({ button: 'right' }); eq('右クリックは通常のメニューで、状態は変わらない', [await p.evaluate(() => window.menu), await status()], [false, 'open']); await p.keyboard.press('Escape');
+  eq('クリックで新しいタブに開き、opener と referrer を渡さず、状態は変わらない', [pop.url(), await pop.evaluate(() => [window.opener, document.referrer]), await status(), c.hits], [`${E}/one`, [null, ''], 'Open', [`${E}/one`]]); await pop.close();
+  const link = p.locator('[data-id=a] .title a').nth(1); await link.evaluate((n) => { window.menu = null; addEventListener('contextmenu', (e) => { window.menu = e.defaultPrevented; }); }); await link.click({ button: 'right' }); eq('右クリックは通常のメニューで、状態は変わらない', [await p.evaluate(() => window.menu), await status()], [false, 'Open']); await p.keyboard.press('Escape');
   await p.focus('[data-id=a] .status'); await p.keyboard.press('Tab'); const f = () => p.evaluate(() => document.activeElement.href ?? document.activeElement.id); const first = await f(); const ring = await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
   const [pop2] = await Promise.all([c.waitForEvent('page'), p.keyboard.press('Enter')]); await pop2.waitForLoadState(); eq('Tab で選べて、Enter で開く', [first, ring, pop2.url()], [`${E}/one`, 'solid', `${E}/one`]); await pop2.close();
   await p.evaluate(() => { window.kept = document.activeElement; }); const q = await open(c); const other = (s) => q.locator('[data-id=a]').locator(s);
   await q.click('[data-id=b] .status'); await other('.status').click({ button: 'right' }); await p.waitForTimeout(500);
-  eq('別タブの変更で再描画し、行が動いても同じリンクにフォーカスが残る', [await f(), await p.evaluate(() => window.kept === document.activeElement), await status()], [`${E}/one`, true, 'close']);
-  await q.locator('[data-id=a] .actions button').first().click(); eq('編集フォームは元の文字のまま', [await q.inputValue('.edit input[type=text]'), await q.inputValue('.edit textarea')], [title, memo]);
+  eq('別タブの変更で再描画し、行が動いても同じリンクにフォーカスが残る', [await f(), await p.evaluate(() => window.kept === document.activeElement), await status()], [`${E}/one`, true, 'Closed']);
+  await openEdit(q.locator('[data-id=a] button.reveal')); eq('編集フォームは元の文字のまま', [await q.inputValue('.edit input[type=text]'), await q.inputValue('.edit textarea')], [title, memo]);
   await q.fill('.edit input[type=text]', `変更 ${E}/one`); await q.locator('.edit button[type=submit]').click(); await p.waitForTimeout(500);
   eq('タイトルが変わってリンクが作り直されても、同じ行き先にフォーカスが残る', [await p.locator('[data-id=a] .title').textContent(), await f()], [`変更 ${E}/one`, `${E}/one`]);
-  await p.keyboard.press('n'); eq('リンクにフォーカスがあるとき n キーが動く', [await f(), await p.inputValue('#add-title')], ['add-title', '']);
+  await p.keyboard.press('n'); eq('リンクにフォーカスがあるとき n キーが動く', [await f(), await p.inputValue('#add-title'), await p.locator('#add-dialog[open]').count()], ['add-title', '', 1]); await closeAdd(p);
   await p.fill('#search', 'example.com/three'); eq('検索は元の文字で一致する', await p.locator('.item').count(), 1); await p.fill('#search', '');
   const data = await p.evaluate(() => JSON.parse(localStorage.getItem('local-todo:data')).todos.find((t) => t.id === 'a')); const [d] = await Promise.all([p.waitForEvent('download'), p.click('#export')]); const j = JSON.parse(fs.readFileSync(await d.path(), 'utf8')).todos.find((t) => t.id === 'a');
   eq('保存データと JSON は元の文字のまま', [data.title, data.memo, j.title, j.memo], [`変更 ${E}/one`, memo, `変更 ${E}/one`, memo]); await c.close();
