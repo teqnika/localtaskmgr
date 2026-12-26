@@ -1,6 +1,6 @@
 // 画面と「JSON を書き出す」の内容で結果を確かめる確認(storage-and-categories、features-and-old-tabs、update-from-old)の共通操作
 const fs = require('fs'), path = require('path');
-const { FILE, HTTP, TMP, launch, serve, fileUrl, tempDir, eq: compare } = require('./support');
+const { FILE, HTTP, TMP, launch, serve, fileUrl, tempDir, eq: compare, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit } = require('./support');
 const ONLY = process.env.ONLY;    // 名前にこの文字を含む節だけを実行する
 const mk = (id, o = {}) => ({ id, title: 'T-' + id, due: '', priority: 'mid', memo: '', done: false, createdAt: 1000, status: o.done === true ? 'close' : 'open', categories: [], ...o });
 const old = (id, o = {}) => { const { categories, status, ...t } = mk(id, o); return t; };
@@ -82,15 +82,16 @@ async function start() {
     if ((now === 'close') !== on) await b.click({ button: on ? 'right' : 'left' });
     if (await li.count() && (await b.getAttribute('data-status') === 'close') !== on) throw new Error('状態が変わらない');
   };
-  const btn = (l, n) => l.locator('button', { hasText: new RegExp(`^${n}$`) });
-  const add = async (p, t, cats = []) => { await p.fill('#add-title', t); for (const c of cats) await p.locator('#add-categories label.option', { hasText: new RegExp(`^${c}$`) }).locator('input').check(); await p.click('#add-form button[type=submit]'); };
-  const edit = async (p, t, fn) => { const id = await row(p, t).getAttribute('data-id'); const li = p.locator(`#list > li[data-id="${id}"]`); await btn(li, '編集').click(); const f = li.locator('form'); await fn(f); await btn(f, '保存').click(); };
+  // 1.3.0 から、削除ボタンは文字のないアイコンで、title が「削除」。旧版は文字で探す
+  const btn = (l, n) => l.locator('button', { hasText: new RegExp(`^${n}$`) }).or(l.locator(`button[title="${n}"]`));
+  const add = (p, t, cats = []) => inAdd(p, async () => { await p.fill('#add-title', t); for (const c of cats) await p.locator('#add-categories label.option', { hasText: new RegExp(`^${c}$`) }).locator('input').check(); await p.click('#add-form button[type=submit]'); });
+  const edit = async (p, t, fn) => { const id = await row(p, t).getAttribute('data-id'); const li = p.locator(`#list > li[data-id="${id}"]`); await openEdit(btn(li, '編集')); const f = li.locator('form'); await fn(f); await btn(f, '保存').click(); };
   const pick = (f, c, on) => f.locator('label.option', { hasText: new RegExp(`^${c}$`) }).locator('input').setChecked(on);
   const manage = async (p) => { if (!await p.locator('#categories').evaluate((d) => d.open)) await p.click('#categories-summary'); };
   const cat = (p, n) => p.locator('#category-list > li').filter({ has: p.locator('.tag', { hasText: new RegExp(`^${n}$`) }) });
   const addCat = async (p, n) => { await manage(p); await p.fill('#category-name', n); await p.click('#category-form button'); };
   const editCat = async (p, n, { name, color }) => {
-    await manage(p); await btn(cat(p, n), '編集').click(); const f = p.locator('#category-list form');
+    await manage(p); await openEdit(btn(cat(p, n), '編集')); const f = p.locator('#category-list form');
     if (name !== undefined) await f.locator('input[type=text]').fill(name); if (color) await f.locator(`input[value=${color}]`).check(); await btn(f, '保存').click();
   };
   const delCat = async (p, n) => { await manage(p); await btn(cat(p, n), '削除').click(); };
@@ -121,7 +122,7 @@ async function start() {
     for (const c of made) await c.close().catch(() => {});
   };
   const finish = () => { if (!ran) throw new Error(`実行した節がありません(ONLY=${ONLY ?? ''})`); section = '全体'; eq('コンソールエラー/警告なし', problems, []); eq('外部通信なし', external, []); eq('alert 等なし', dialogs.filter((t) => t !== 'beforeunload'), []); };
-  return { eq, install, APP, BLANK, browser, finish, problems, external, dialogs, watch, context, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, catState, tagsOf, importText, overflow, notice, breaker, deaf, run };
+  return { eq, install, APP, BLANK, browser, finish, problems, external, dialogs, watch, context, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, catState, tagsOf, importText, overflow, notice, breaker, deaf, run, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit };
 }
 
 module.exports = { mk, old, pack, byId, start };

@@ -2,7 +2,7 @@
 // `--stress 50` を付けて直接実行すると、file:// で保存と開き直しを繰り返し、消失の回数だけを調べる
 const fs = require('fs');
 const path = require('path');
-const { FILE, HTTP, VERSION, TMP, chromium, launch, serve, fileUrl, tempDir, shot, oldVersion, ok, main } = require('../lib/support');
+const { FILE, HTTP, VERSION, TMP, chromium, launch, serve, fileUrl, tempDir, shot, oldVersion, ok, main, openAdd, inAdd, fillAdd, submitAdd, openEdit } = require('../lib/support');
 let URL_ = fileUrl(FILE);
 // 公開版 1.0(版番号の記録なし)。実際に動かしてデータを作り、新しい版で開く
 const PUBLISHED_FILE = oldVersion('1.0');
@@ -125,7 +125,7 @@ main(async () => {
     const a = document.activeElement;
     return `${a.tagName}#${a.id}|${a.textContent.slice(0, 10)}|${a.closest('.item')?.querySelector('.title')?.textContent ?? ''}`;
   });
-  const add = async (p, t) => { await p.fill('#add-title', t); await p.press('#add-title', 'Enter'); };
+  const add = async (p, t) => { await fillAdd(p, '#add-title', t); await submitAdd(p); };
 
   if (stress) {
     const run = async (name, step) => {
@@ -160,7 +160,7 @@ main(async () => {
     }
     await run('入力途中(追加と編集)で直ちに閉じて開き直す', async () => {
       const c = await newCtx(); let p = await tab(c); await add(p, '対象');
-      await p.click('[aria-label="編集: 対象"]'); await p.fill('.edit textarea', '編集の途中'); await p.fill('#add-title', '追加の途中');
+      await openEdit(p.locator('[aria-label="編集: 対象"]')); await p.fill('.edit textarea', '編集の途中'); await fillAdd(p, '#add-title', '追加の途中');
       await closeTab(p); p = await tab(c);
       const kept = await p.inputValue('#add-title') === '追加の途中' && await p.locator('.edit textarea').count() === 1 && await p.inputValue('.edit textarea') === '編集の途中';
       const result = [kept, await lsSeen(p)]; await c.close(); return result;
@@ -180,14 +180,14 @@ main(async () => {
   ok('Enter で追加・文字のまま表示', (await titles(p))[0] === '<img src=x onerror=alert(1)>' && await p.locator('.item img').count() === 0);
   ok('優先度の既定は中', (await p.textContent('.meta')).includes('優先度: 中'));
   const cdp = await p.context().newCDPSession(p);
-  await p.focus('#add-title');
+  await openAdd(p); await p.focus('#add-title');
   await cdp.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
   ok('変換中の Enter で追加されない', (await titles(p)).length === 1);
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await cdp.send('Input.insertText', { text: '日本' });
   const typed = await p.inputValue('#add-title');
-  await p.press('#add-title', 'Enter');
+  await submitAdd(p);
   ok('確定後の Enter で追加', (await titles(p)).length === 2 && (await titles(p))[0] === typed, JSON.stringify([typed, await titles(p)]));
   await p.reload();
   ok('再読み込み後も保持', (await titles(p)).length === 2);
@@ -205,12 +205,15 @@ main(async () => {
   ]);
   const meta = async (t) => p.locator('.item', { has: p.locator('.title', { hasText: t }) }).locator('.meta').textContent();
   ok('期限表示', (await meta('昨日')).includes('期限切れ') && (await meta('今日')).includes('今日が期限') && (await meta('明日')).includes('期限: 2026/12/26(土)') && !(await meta('済')).includes('期限切れ'));
+  // 1.3.0 から、並び順の初期値は期限順(#33)
+  ok('初期値は期限順', await p.inputValue('#sort') === 'due' && (await titles(p)).join() === '昨日,今日,明日,なし,済', (await titles(p)).join());
+  await p.selectOption('#sort', 'created');
   ok('追加順', (await titles(p)).join() === 'なし,明日,今日,昨日,済', (await titles(p)).join());
   await p.selectOption('#sort', 'due');
   ok('期限順', (await titles(p)).join() === '昨日,今日,明日,なし,済');
   await p.selectOption('#sort', 'priority');
   ok('優先度順', (await titles(p)).join() === '明日,今日,なし,昨日,済');
-  ok('未完了件数', (await p.textContent('#count')) === '未完了 4件');
+  ok('未完了件数', (await p.textContent('#count')) === '未完了 4件 ・ 完了 1件');
   await p.fill('#search', 'abc'); ok('メモ検索', (await titles(p)).join() === '今日'); await p.fill('#search', '');
   await p.check('input[value=open]');
   await p.reload();
@@ -224,7 +227,7 @@ main(async () => {
 
   await p.locator('[aria-label="編集: なし"]').focus(); await p.keyboard.press('Enter');
   ok('編集開始でタイトルにフォーカス', await p.evaluate(() => document.activeElement.value) === 'なし');
-  await p.keyboard.press('Control+A'); await p.keyboard.type('変更後');
+  await p.keyboard.press('ControlOrMeta+A'); await p.keyboard.type('変更後');   // macOS の全選択は Meta+A
   await p.fill('.edit textarea', '一行目\n二行目'); await p.fill('.edit input[type=date]', '2027-01-02'); await p.selectOption('.edit select', 'high');
   await p.screenshot({ path: shot('category-edit-360.png'), fullPage: true });
   ok('編集中 360px 横はみ出しなし', await p.evaluate(() => document.documentElement.scrollWidth <= 360));
@@ -262,7 +265,7 @@ main(async () => {
 
   // 別タブ
   const q = await tab(p.context());
-  await p.click('[aria-label="編集: 新規"]'); await p.fill('.edit input[type=text]', '入力途中');
+  await openEdit(p.locator('[aria-label="編集: 新規"]')); await p.fill('.edit input[type=text]', '入力途中');
   await q.click('[aria-label="削除: 新規"]');
   await add(q, '別タブ');
   await p.locator('.title', { hasText: '別タブ' }).waitFor();
@@ -278,28 +281,28 @@ main(async () => {
   let ctx = await newCtx();
   p = await tab(ctx);
   await seed(p, [item({ id: 'a', title: '元A', createdAt: 2 }), item({ id: 'b', title: '元B', done: true })]);
-  await p.click('[aria-label="編集: 元A"]');
+  await openEdit(p.locator('[aria-label="編集: 元A"]'));
   await p.fill('.edit input[type=text]', '下書きA'); await p.fill('.edit textarea', '下書きメモ');
   await p.fill('.edit input[type=date]', '2027-03-04'); await p.selectOption('.edit select', 'low');
-  await p.fill('#add-due', '2027-01-05'); await p.selectOption('#add-priority', 'high');
-  await p.fill('#add-title', '追加の下書き');
+  await fillAdd(p, '#add-due', '2027-01-05'); await inAdd(p, () => p.selectOption('#add-priority', 'high'));
+  await fillAdd(p, '#add-title', '追加の下書き');
   await closeTab(p);                                   // デバウンス前に閉じる
   p = await tab(ctx);
   ok('閉じて開き直すと追加の下書きを復元', await p.inputValue('#add-title') === '追加の下書き' && await p.inputValue('#add-due') === '2027-01-05' && await p.inputValue('#add-priority') === 'high');
   ok('閉じて開き直すと編集の下書きを復元', await p.inputValue('.edit input[type=text]') === '下書きA' && await p.inputValue('.edit textarea') === '下書きメモ' && await p.inputValue('.edit input[type=date]') === '2027-03-04' && await p.inputValue('.edit select') === 'low');
   ok('復元を知らせ、TODO には未反映', (await p.textContent('#message')).includes('復元') && (await data(p)).length === 2 && (await data(p)).some((t) => t.title === '元A'));
   await p.screenshot({ path: shot('category-draft.png') });
-  await p.press('#add-title', 'Enter');
+  await submitAdd(p);
   ok('追加で追加の下書きだけ消える', (await draftKeys(p)).join() === 'draft:edit:a', (await draftKeys(p)).join());
   await p.press('.edit input[type=text]', 'Enter');
   ok('保存で編集の下書きが消える', (await draftKeys(p)).length === 0 && (await data(p)).find((t) => t.id === 'a').title === '下書きA');
-  await p.click('[aria-label="編集: 元B"]'); await p.fill('.edit textarea', 'x'); await p.waitForTimeout(500);
+  await openEdit(p.locator('[aria-label="編集: 元B"]')); await p.fill('.edit textarea', 'x'); await p.waitForTimeout(500);
   ok('デバウンスで下書き保存', (await draftKeys(p)).length === 1);
-  await p.click('text=キャンセル');
+  await p.click('.edit >> text=キャンセル');
   ok('キャンセルで下書きが消える', (await draftKeys(p)).length === 0);
   await reset(p, { ls: { [KEY]: pack([]), 'local-todo:draft:edit:gone': '{"title":"x"}', 'local-todo:draft:add': '{壊れ' } });
   ok('対象のない下書きと壊れた下書きは破棄', (await draftKeys(p)).length === 0 && await p.locator('.edit, .notice').count() === 0 && (await p.textContent('#message')) === '');
-  await p.fill('#add-title', '隠れる前');
+  await fillAdd(p, '#add-title', '隠れる前');
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
   ok('hidden で即時に下書き保存', (await draftKeys(p)).length === 1);
   await ctx.close();
@@ -312,17 +315,17 @@ main(async () => {
     BroadcastChannel.prototype.addEventListener = () => {};
   };
   let old = await tab(ctx, stale); let fresh = await tab(ctx);
-  await old.fill('#add-title', '古いタブの下書き'); await old.waitForTimeout(500);
+  await fillAdd(old, '#add-title', '古いタブの下書き'); await old.waitForTimeout(500);
   await add(fresh, '新しいTODO');
   ok('(前提)古いタブは未反映', !(await titles(old)).includes('新しいTODO'));
-  await old.fill('#add-title', '閉じる直前の下書き');
+  await fillAdd(old, '#add-title', '閉じる直前の下書き');
   await closeTab(old); await fresh.reload();
   ok('古いタブを閉じても新しい TODO が残る', (await data(fresh)).some((t) => t.title === '新しいTODO') && (await data(fresh)).length === 3);
   // 古いタブに未保存の変更がある場合も、相手の変更・削除を巻き戻さない
   old = await tab(ctx, stale);
   await breakSave(old);
   await add(old, '未保存だった分');
-  await fresh.click('[aria-label="編集: 元"]'); await fresh.fill('.edit input[type=text]', '更新後'); await fresh.press('.edit input[type=text]', 'Enter');
+  await openEdit(fresh.locator('[aria-label="編集: 元"]')); await fresh.fill('.edit input[type=text]', '更新後'); await fresh.press('.edit input[type=text]', 'Enter');
   await fresh.click('[aria-label="削除: 消す"]'); await add(fresh, 'さらに新しい');
   await old.evaluate(() => window.heal());
   await closeTab(old); await fresh.reload();
@@ -336,10 +339,10 @@ main(async () => {
     t.on('dialog', (d) => { n += d.type() === 'beforeunload'; d.accept(); });
     await setup(t); await closeTab(t); await c.close(); return n;
   };
-  ok('保存できていれば確認なし', await dialogs(async (t) => { await add(t, 'a'); await t.fill('#add-title', '途中'); }) === 0);
+  ok('保存できていれば確認なし', await dialogs(async (t) => { await add(t, 'a'); await fillAdd(t, '#add-title', '途中'); }) === 0);
   ok('TODO の保存失敗時は確認あり', await dialogs(async (t) => { await breakSave(t); await add(t, 'a'); await t.waitForTimeout(300); }) === 1);
-  ok('下書きの保存失敗時は確認あり', await dialogs(async (t) => { await breakSave(t); await t.click('#add-title'); await t.keyboard.type('途中'); await t.waitForTimeout(500); }) === 1);
-  ok('下書きの保存失敗後に空に戻せば確認なし', await dialogs(async (t) => { await breakSave(t); await t.click('#add-title'); await t.keyboard.type('a'); await t.waitForTimeout(500); await t.keyboard.press('Backspace'); await t.waitForTimeout(500); }) === 0);
+  ok('下書きの保存失敗時は確認あり', await dialogs(async (t) => { await breakSave(t); await openAdd(t); await t.click('#add-title'); await t.keyboard.type('途中'); await t.waitForTimeout(500); }) === 1);
+  ok('下書きの保存失敗後に空に戻せば確認なし', await dialogs(async (t) => { await breakSave(t); await openAdd(t); await t.click('#add-title'); await t.keyboard.type('a'); await t.waitForTimeout(500); await t.keyboard.press('Backspace'); await t.waitForTimeout(500); }) === 0);
 
   // 壊れたデータ
   p = await open();
@@ -379,7 +382,7 @@ main(async () => {
   const tags = async (p, t) => (await row(p, t).locator('.tag').allTextContents()).join();
   const manage = (p) => p.evaluate(() => { document.querySelector('#categories').open = true; });
   const addCat = async (p, n) => { await p.fill('#category-name', n); await p.press('#category-name', 'Enter'); };
-  const editCat = (p, n) => p.locator(`[aria-label="カテゴリを編集: ${n}"]:is(button)`).click();
+  const editCat = (p, n) => openEdit(p.locator(`[aria-label="カテゴリを編集: ${n}"]:is(button)`));
   const cf = '#category-list form';
   const importText = async (p, text) => {
     await p.setInputFiles('#import-file', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(text) });
@@ -399,13 +402,13 @@ main(async () => {
   let cats = (await store(p)).categories;
   ok('前後の空白を除く・色を自動割り当て', cats[0].name === '仕事' && new Set(cats.map((c) => c.color)).size === 3);
   ok('カテゴリ名は文字のまま表示', await p.locator('#category-list b, #add-categories b, .tags b').count() === 0 && (await p.textContent('#category-list')).includes('<b>x</b>'));
-  await p.focus('#add-title'); await p.keyboard.type('複数');
+  await openAdd(p); await p.focus('#add-title'); await p.keyboard.type('複数');
   await p.keyboard.press('Tab'); await p.keyboard.press('Space'); await p.keyboard.press('Tab'); await p.keyboard.press('Space'); await p.keyboard.press('Tab'); await p.keyboard.press('Space');
-  await p.press('#add-title', 'Enter');
+  await submitAdd(p);
   ok('キーボードで複数選んで追加', await tags(p, '複数') === '仕事,家,<b>x</b>', await tags(p, '複数'));
   await p.reload();
   ok('複数カテゴリを再読み込み後も保持', await tags(p, '複数') === '仕事,家,<b>x</b>');
-  await p.click('[aria-label="編集: 旧データ"]'); await p.locator('.edit').getByLabel('家').check(); await p.press('.edit input[type=text]', 'Enter');
+  await openEdit(p.locator('[aria-label="編集: 旧データ"]')); await p.locator('.edit').getByLabel('家').check(); await p.press('.edit input[type=text]', 'Enter');
   ok('編集で設定', await tags(p, '旧データ') === '家');
   const catFilter = '#category-filter';
   await p.selectOption(catFilter, { label: '仕事' }); ok('カテゴリで絞り込み', (await titles(p)).join() === '複数');
@@ -458,8 +461,8 @@ main(async () => {
   ctx = await newCtx(); p = await tab(ctx);
   const base3 = [C('x', 'X', 'blue'), C('y', 'Y', 'green'), C('z', 'Z', 'pink')];
   await put(p, { categories: base3, todos: [item({ id: 'a', title: '元', categories: ['x'] })] });
-  await p.click('[aria-label="編集: 元"]');
-  for (const n of ['Y', 'Z']) { await p.locator('.edit').getByLabel(n, { exact: true }).check(); await p.locator('#add-categories').getByLabel(n, { exact: true }).check(); }
+  await openEdit(p.locator('[aria-label="編集: 元"]'));
+  for (const n of ['Y', 'Z']) { await p.locator('.edit').getByLabel(n, { exact: true }).check(); await inAdd(p, () => p.locator('#add-categories').getByLabel(n, { exact: true }).check()); }
   await p.locator('.edit').getByLabel('X', { exact: true }).uncheck();
   await closeTab(p); p = await tab(ctx);
   const picked = (sel) => p.locator(sel + ' .option:has(input:checked)').allTextContents().then((a) => a.join());
@@ -478,11 +481,11 @@ main(async () => {
   await ctx.close(); ctx = await newCtx(); p = await tab(ctx);
   await put(p, { categories: base3, todos: [item({ id: 'a', title: '元', categories: ['x'] })] });
   fresh = await tab(ctx); await manage(fresh); await manage(p);
-  await p.click('[aria-label="編集: 元"]'); await p.locator('.edit').getByLabel('Z', { exact: true }).check();
+  await openEdit(p.locator('[aria-label="編集: 元"]')); await p.locator('.edit').getByLabel('Z', { exact: true }).check();
   await editCat(fresh, 'X'); await fresh.locator(cf).getByLabel('紫').check(); await fresh.press(cf + ' input[type=text]', 'Enter');
   await p.locator('#category-list .tag[data-color=purple]').waitFor();
   ok('色を別タブに反映', await p.locator('.edit .option').first().getAttribute('data-color') === 'purple');
-  await fresh.click('[aria-label="編集: 元"]'); await fresh.locator('.edit').getByLabel('Y', { exact: true }).check(); await fresh.press('.edit input[type=text]', 'Enter');
+  await openEdit(fresh.locator('[aria-label="編集: 元"]')); await fresh.locator('.edit').getByLabel('Y', { exact: true }).check(); await fresh.press('.edit input[type=text]', 'Enter');
   await p.waitForFunction(() => document.querySelectorAll('.edit .option input:checked').length === 3);
   await p.press('.edit input[type=text]', 'Enter');
   ok('両タブで足したカテゴリが残る', await tags(p, '元') === 'X,Y,Z');
@@ -496,11 +499,11 @@ main(async () => {
   ok('古いタブの名前変更が新しい色を巻き戻さない', st.categories[1].name === 'Y2' && st.categories[1].color === 'brown', JSON.stringify(st.categories));
   await breakSave(old);
   await addCat(old, '同名'); await old.click('.item .status', { button: 'right' });
-  await old.click('[aria-label="編集: 元"]'); await old.locator('.edit').getByLabel('同名').check(); await old.press('.edit input[type=text]', 'Enter');
+  await openEdit(old.locator('[aria-label="編集: 元"]')); await old.locator('.edit').getByLabel('同名').check(); await old.press('.edit input[type=text]', 'Enter');
   await fresh.locator('#category-list .tag', { hasText: 'Y2' }).waitFor();
   await addCat(fresh, '同名'); await addCat(fresh, '新規'); await editCat(fresh, 'Z'); await fresh.locator(cf).getByLabel('水色').check(); await fresh.press(cf + ' input[type=text]', 'Enter');
   await fresh.click('[aria-label="カテゴリを削除: X"]');
-  await fresh.click('[aria-label="編集: 元"]'); await fresh.locator('.edit').getByLabel('新規').check(); await fresh.press('.edit input[type=text]', 'Enter');
+  await openEdit(fresh.locator('[aria-label="編集: 元"]')); await fresh.locator('.edit').getByLabel('新規').check(); await fresh.press('.edit input[type=text]', 'Enter');
   await old.evaluate(() => window.heal()); await closeTab(old); await fresh.reload();
   st = await store(fresh);
   const nameOf = (id) => st.categories.find((c) => c.id === id).name;
@@ -516,8 +519,8 @@ main(async () => {
   await manage(p);
   await p.click('[aria-label="削除: 消す"]'); await p.click('[aria-label="カテゴリを削除: Y"]');
   await editCat(p, 'X'); await p.locator(cf).getByLabel('茶').check(); await p.press(cf + ' input[type=text]', 'Enter');
-  await p.click('[aria-label="編集: 直す"]'); await p.fill('.edit input[type=text]', '直した'); await p.press('.edit input[type=text]', 'Enter');
-  await p.selectOption('#sort', 'due'); await p.fill('#add-title', '下書き'); await p.waitForTimeout(500);
+  await openEdit(p.locator('[aria-label="編集: 直す"]')); await p.fill('.edit input[type=text]', '直した'); await p.press('.edit input[type=text]', 'Enter');
+  await p.selectOption('#sort', 'due'); await fillAdd(p, '#add-title', '下書き'); await p.waitForTimeout(500);
   const T2 = await text();                                 // 新しい内容
   const want = JSON.stringify(plain(T2));
   const isNew = async () => JSON.stringify(await store(p)) === want && (await titles(p)).slice().sort().join() === ['残す', '直した'].sort().join()
@@ -545,7 +548,7 @@ main(async () => {
   }
   // 別々に進んだ2つの控え
   await reset(p, { idb: { doc: T1 } }); await p.click('.item:has-text("残す") .status', { button: 'right' }); const A = await text();
-  await reset(p, { idb: { doc: T1 } }); await p.click('[aria-label="編集: 残す"]'); await p.fill('.edit textarea', 'メモ'); await p.press('.edit input[type=text]', 'Enter'); await p.click('[aria-label="削除: 消す"]'); const B = await text();
+  await reset(p, { idb: { doc: T1 } }); await openEdit(p.locator('[aria-label="編集: 残す"]')); await p.fill('.edit textarea', 'メモ'); await p.press('.edit input[type=text]', 'Enter'); await p.click('[aria-label="削除: 消す"]'); const B = await text();
   const mergedBoth = [];
   for (const [ls, idb] of [[A, B], [B, A]]) { await reset(p, { ls: { [KEY]: ls }, idb: { doc: idb } }); mergedBoth.push(JSON.stringify(await store(p))); }
   const kept0 = JSON.parse(mergedBoth[0]).todos;
@@ -656,16 +659,17 @@ main(async () => {
     const { open: openDb } = IDBFactory.prototype; IDBFactory.prototype.open = function (...a) { if (window.down.includes('db')) throw new Error('db'); return openDb.apply(this, a); };
     const { transaction } = IDBDatabase.prototype; IDBDatabase.prototype.transaction = function (...a) { if (window.down.includes('db')) throw new Error('db'); return transaction.apply(this, a); };
   };
-  const place = (p) => p.evaluate(() => ['#add-form button', '#search', '#category-form button', '#list-heading', '#list', '#export'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().top + scrollY)).join());
+  const place = (p) => p.evaluate(() => ['#add-open', '#search', '#category-form button', '#list-heading', '#list', '#export'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().top + scrollY)).join());
   for (const width of [360, 1000]) {
     for (const down of ['ls db', 'ls', 'db']) {
       p = await open({ viewport: { width, height: 700 } }); await p.evaluate(breaker, ''); await manage(p);
       const at = await place(p); await p.evaluate((d) => { window.down = d; }, down);
-      const b = await p.locator('#add-form button').boundingBox();
+      // 追加の入力画面(モーダル)の中の「追加」を押す。本文と、押しているボタンの位置が変わらないこと
+      const submit = p.locator('#add-form button[type=submit]'); await openAdd(p); const b = await submit.boundingBox();
       await p.fill('#add-title', '押下中'); await p.mouse.move(b.x + 20, b.y + 20); await p.waitForTimeout(150); await p.mouse.down(); await p.waitForTimeout(500);
-      const during = await place(p); await p.mouse.up();
+      const during = await place(p), pressed = await submit.boundingBox(); await p.mouse.up();
       await p.waitForFunction(() => !!document.querySelector('#store-status').textContent || !!document.querySelector('#notices').textContent);
-      ok(`${width}px 保存失敗(${down})の通知で位置が変わらず、押下中のクリックも成立`, during === at && (await titles(p)).join() === '押下中' && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      ok(`${width}px 保存失敗(${down})の通知で位置が変わらず、押下中のクリックも成立`, during === at && pressed.y === b.y && (await titles(p)).join() === '押下中' && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await p.context().close();
     }
     p = await open({ viewport: { width, height: 700 } }); await manage(p); const at = await place(p);
@@ -674,8 +678,9 @@ main(async () => {
   }
   // 画面下のボタンを押している間は、重なる通知を出さない
   p = await open({ viewport: { width: 360, height: 400 } }); await p.evaluate(breaker, 'ls db');
-  await p.fill('#add-title', '下端'); await p.evaluate(() => { const b = document.querySelector('#add-form button'); scrollTo(0, b.getBoundingClientRect().bottom + scrollY - innerHeight + 10); });
-  const low = await p.locator('#add-form button').boundingBox();
+  // 1.3.0 から「追加」はモーダルの中にある。高さの低い画面で、画面の下端にある「追加」を押す
+  await openAdd(p); await p.fill('#add-title', '下端'); await p.locator('#add-form button[type=submit]').evaluate((b) => b.scrollIntoView({ block: 'end' }));
+  const low = await p.locator('#add-form button[type=submit]').boundingBox();
   await p.mouse.move(low.x + 20, low.y + 20); await p.mouse.down(); await p.waitForTimeout(600); await p.mouse.up(); await p.waitForTimeout(100);
   ok('通知が重なる位置のボタンでも押下中のクリックが成立', low.y > 300 && (await titles(p)).join() === '下端' && (await p.textContent('#notices')).includes('保存できません'), JSON.stringify([low, await titles(p), await p.textContent('#notices')]));
   await p.context().close();
@@ -777,7 +782,7 @@ main(async () => {
     await put(p, { categories: many, todos: [item({ id: 'a', title: '多数', due: '2020-01-01', priority: 'high', categories: many.map((c) => c.id) }), item({ id: 'b', title: '少数', categories: ['c2', 'c3'] })] });
     ok(`${scheme} 多数のカテゴリを全部表示して横はみ出しなし`, await row(p, '多数').locator('.tag').count() === 20 && await p.evaluate(() => document.documentElement.scrollWidth <= 360 && [...document.querySelectorAll('.tag, .option')].every((e) => e.getBoundingClientRect().right <= 360)));
     await row(p, '多数').screenshot({ path: shot(`category-many-${scheme}.png`) });
-    await p.click('[aria-label="編集: 少数"]');
+    await openEdit(p.locator('[aria-label="編集: 少数"]'));
     ok(`${scheme} 編集中も横はみ出しなし`, await p.evaluate(() => document.documentElement.scrollWidth <= 360));
     await manage(p); await editCat(p, 'カテゴリ2');
     const ratios = await p.evaluate(() => {

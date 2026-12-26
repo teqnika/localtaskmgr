@@ -5,7 +5,7 @@ const { mk, pack, byId, start } = require('../lib/harness');
 const KEY = 'local-todo:data';
 
 main(async () => {
-  const { eq, install, BLANK, context, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, tagsOf, importText, notice, breaker, run, dialogs, finish } = await start();
+  const { eq, install, BLANK, context, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, tagsOf, importText, notice, breaker, run, dialogs, finish, openAdd, closeAdd, inAdd, fillAdd, openEdit } = await start();
 
   const at = process.argv.indexOf('--from'); const from = at < 0 ? '1.0' : process.argv[at + 1]; setFrom(from);
   const OLD = oldVersion(from);
@@ -22,13 +22,13 @@ main(async () => {
   const make10 = async (c) => {
     install(OLD); let p = await open(c); for (const n of ['仕事', '家', '急ぎ', '廃止']) await addCat(p, n);
     await editCat(p, '仕事', { color: 'olive' }); await editCat(p, '家', { name: '自宅', color: 'pink' });
-    await p.fill('#add-due', '2027-03-04'); await p.selectOption('#add-priority', 'high'); await add(p, 'A', ['仕事', '急ぎ']); await add(p, 'B', ['自宅', '廃止']); await add(p, 'C'); await add(p, '消す', ['仕事']); await add(p, '戻す', ['急ぎ']);
+    await fillAdd(p, '#add-due', '2027-03-04'); await inAdd(p, () => p.selectOption('#add-priority', 'high')); await add(p, 'A', ['仕事', '急ぎ']); await add(p, 'B', ['自宅', '廃止']); await add(p, 'C'); await add(p, '消す', ['仕事']); await add(p, '戻す', ['急ぎ']);
     await edit(p, 'A', (f) => f.locator('textarea').fill('メモ\n2行 <b>')); await setDone(row(p, 'B'), true); await settle(p);
     const stale = { ls: await lsAll(p) }; await shut(p); stale.doc = (await idb(c, {})).doc; p = await open(c);
     await btn(row(p, '消す'), '削除').click(); await delCat(p, '廃止'); await btn(row(p, '戻す'), '削除').click(); await p.click('#undo-button');
     await p.selectOption('#sort', 'due'); await p.selectOption('#category-filter', { label: '急ぎ' }); await p.locator('input[name=filter][value=open]').check({ force: true });
-    await p.fill('#add-title', '追加途中'); await p.fill('#add-due', '2027-05-06'); await pick(p.locator('#add-categories'), '自宅', true);
-    await btn(row(p, 'A'), '編集').click(); await form(p, 'A').locator('textarea').fill('編集途中'); await pick(form(p, 'A'), '自宅', true); await pick(form(p, 'A'), '仕事', false); await p.waitForTimeout(600);
+    await fillAdd(p, '#add-title', '追加途中'); await fillAdd(p, '#add-due', '2027-05-06'); await inAdd(p, () => pick(p.locator('#add-categories'), '自宅', true));
+    await openEdit(btn(row(p, 'A'), '編集')); await form(p, 'A').locator('textarea').fill('編集途中'); await pick(form(p, 'A'), '自宅', true); await pick(form(p, 'A'), '仕事', false); await p.waitForTimeout(600);
     const before = await state(p), ls = await lsAll(p); await shut(p); return { before, ls, stale };
   };
   const look = async (p) => [await state(p), await p.inputValue('#sort'), await p.locator('#category-filter option:checked').textContent(), await p.locator('input[name=filter]:checked').getAttribute('value'), await p.inputValue('#add-title'), await p.inputValue('#add-due'), await picked(p.locator('#add-categories')), await form(p, 'A').locator('textarea').inputValue().catch(() => null), await picked(form(p, 'A')).catch(() => null)];
@@ -43,7 +43,7 @@ main(async () => {
       install(FILE); let p = await open(c, { ls }); await settle(p); eq(`引き継ぎ・復活なし: ${loss}`, await look(p), expected(before));
       eq(`書き出しは1回で更新前の内容: ${loss}`, [got.length, got[0] && body(got[0].text)], [1, before]);
       await shut(p); p = await open(c); await settle(p); eq(`もう一度開いても同じで、書き出しなし: ${loss}`, [await look(p), got.length], [expected(before), 1]);
-      if (loss === 'なし') { await btn(form(p, 'A'), '保存').click(); await p.click('#add-form button[type=submit]'); await shut(p); p = await open(c); const d = await dump(p); eq('引き継いだ下書きの確定と消去', [tagsOf(d).A, tagsOf(d)['追加途中'], d.todos.find((t) => t.title === 'A').memo, await p.inputValue('#add-title'), await p.locator('#list form').count()], [['自宅', '急ぎ'], ['自宅'], '編集途中', '', 0]); }
+      if (loss === 'なし') { await btn(form(p, 'A'), '保存').click(); await inAdd(p, () => p.click('#add-form button[type=submit]')); await shut(p); p = await open(c); const d = await dump(p); eq('引き継いだ下書きの確定と消去', [tagsOf(d).A, tagsOf(d)['追加途中'], d.todos.find((t) => t.title === 'A').memo, await p.inputValue('#add-title'), await p.locator('#list form').count()], [['自宅', '急ぎ'], ['自宅'], '編集途中', '', 0]); }
     }
     const act = { カテゴリ削除: (p) => delCat(p, 'カテゴリ'), カテゴリ削除を元に戻す: async (p) => { await delCat(p, 'カテゴリ'); await p.click('#undo-button'); }, TODO削除: (p) => btn(row(p, 'T-1'), '削除').click(), TODO削除を元に戻す: async (p) => { await btn(row(p, 'T-1'), '削除').click(); await p.click('#undo-button'); } };
     const want = { カテゴリ削除: [['T-1', 'T-2'], []], カテゴリ削除を元に戻す: [['T-1', 'T-2'], ['カテゴリ']], TODO削除: [['T-2'], ['カテゴリ']], TODO削除を元に戻す: [['T-1', 'T-2'], ['カテゴリ']] };
@@ -93,7 +93,7 @@ main(async () => {
 
   await run('カテゴリ管理の下書き', async (ctx) => {
     install(FILE); const c = await ctx(); let p = await open(c); for (const n of ['甲', '乙', '丙']) await addCat(p, n); const base = await state(p); const cycle = async (o) => { await shut(p); p = await open(c, o); };
-    const start = async (n) => { await manage(p); await btn(cat(p, n), '編集').click(); };
+    const start = async (n) => { await manage(p); await openEdit(btn(cat(p, n), '編集')); };
     await p.fill('#category-name', '新規途中'); await start('甲'); await cform(p, '甲').locator('input[type=text]').fill('甲改'); await cform(p, '甲').locator('input[value=pink]').check(); await start('乙'); await cform(p, '乙').locator('input[value=teal]').check(); await start('丙'); await cform(p, '丙').locator('input[type=text]').fill('');
     const see = async () => { const r = [await p.inputValue('#category-name')]; for (const n of ['甲', '乙', '丙']) { const f = cform(p, n); r.push(await f.count() ? [await f.locator('input[type=text]').inputValue(), await f.locator('input:checked').getAttribute('value')] : null); } return r; };
     const colors = base[1].map((x) => x.color), all = ['新規途中', ['甲改', 'pink'], ['乙', 'teal'], ['', colors[2]]];
@@ -109,11 +109,13 @@ main(async () => {
 
   await run('保存失敗の通知と長押し', async (ctx) => {
     install(FILE); for (const [down, label] of [['ls db', '両方'], ['ls', 'localStorage'], ['db', 'IndexedDB']]) for (const vp of [{ width: 360, height: 740 }, { width: 1000, height: 700 }]) for (const target of ['追加', 'カテゴリを追加']) {
-      const c = await ctx({ viewport: vp }); const p = await open(c, { init: breaker, arg: '' }); await manage(p); const add1 = target === '追加'; const b = p.locator(add1 ? '#add-form button[type=submit]' : '#category-form button'); await b.scrollIntoViewIfNeeded(); await p.evaluate((x) => { window.__down = x; }, down); let shown = 0, ok = 0;
-      for (let i = 0; i < 4; i++) { await p.fill(add1 ? '#add-title' : '#category-name', 'P' + i); await b.scrollIntoViewIfNeeded(); const x = await b.boundingBox(); await p.mouse.move(x.x + x.width / 2, x.y + x.height / 2); await p.waitForTimeout(150); await p.mouse.down(); await p.waitForTimeout(300); await p.mouse.up(); await settle(p); const y = await b.boundingBox(); if (add1 && y.y !== x.y) shown++; const names = add1 ? await titles(p) : (await dump(p)).categories.map((k) => k.name); if (names.includes('P' + i)) ok++; for (const n of await p.locator('#dock button:visible', { hasText: '閉じる' }).all()) await n.click().catch(() => {}); }
+      const c = await ctx({ viewport: vp }); const p = await open(c, { init: breaker, arg: '' }); await manage(p); const add1 = target === '追加'; const b = p.locator(add1 ? '#add-form button[type=submit]' : '#category-form button'); if (!add1) await b.scrollIntoViewIfNeeded(); await p.evaluate((x) => { window.__down = x; }, down); let shown = 0, ok = 0;
+      // 追加の入力欄はモーダルの中にあり、押すと閉じる。本文が動かないことは「TODO を追加」ボタンの位置で見る
+      for (let i = 0; i < 4; i++) { const ref = p.locator('#add-open'); const r0 = await ref.boundingBox(); if (add1) await openAdd(p); await p.fill(add1 ? '#add-title' : '#category-name', 'P' + i); await b.scrollIntoViewIfNeeded(); const x = await b.boundingBox(); await p.mouse.move(x.x + x.width / 2, x.y + x.height / 2); await p.waitForTimeout(150); await p.mouse.down(); await p.waitForTimeout(300); const during = await b.boundingBox(); await p.mouse.up(); await settle(p); await closeAdd(p); const r1 = await ref.boundingBox(); if (add1 && (during.y !== x.y || r1.y !== r0.y)) shown++; const names = add1 ? await titles(p) : (await dump(p)).categories.map((k) => k.name); if (names.includes('P' + i)) ok++; for (const n of await p.locator('#dock button:visible', { hasText: '閉じる' }).all()) await n.click().catch(() => {}); }
       eq(`${label}の失敗・${vp.width}px・「${target}」長押し 4回`, [ok, shown], [4, 0]);
     }
-    { const c = await ctx(); const p = await open(c, { init: breaker, arg: '' }); await p.evaluate(() => { window.__down = 'ls db'; }); await p.mouse.move(5, 5); await p.mouse.down(); await p.fill('#add-title', 'x'); await p.waitForTimeout(500); const held = (await notice(p)) === ''; await p.mouse.up(); await settle(p); eq('押している間は保留し、離すと通知', [held, (await notice(p)).includes('保存できません')], [true, true]); }
+    // 開くボタンのクリックで予約された押下の解除(setTimeout)が、すぐ後の押下を解除しないよう、n キーで開く
+    { const c = await ctx(); const p = await open(c, { init: breaker, arg: '' }); await p.keyboard.press('n'); await p.evaluate(() => { window.__down = 'ls db'; }); await p.mouse.move(5, 5); await p.mouse.down(); await p.fill('#add-title', 'x'); await p.waitForTimeout(500); const held = (await notice(p)) === ''; await p.mouse.up(); await settle(p); eq('押している間は保留し、離すと通知', [held, (await notice(p)).includes('保存できません')], [true, true]); }
   });
 
   await run('故障からの復旧', async (ctx) => {
@@ -133,7 +135,7 @@ main(async () => {
       const m = await p.evaluate(() => { const d = document.querySelector('#dock'), rects = [...d.querySelectorAll('.notice,.store-notice,.undo')].filter((e) => e.offsetParent !== null || e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(), box = e.closest('.dock-notices')?.getBoundingClientRect(); return box ? { top: Math.max(r.top, box.top), bottom: Math.min(r.bottom, box.bottom) } : { top: r.top, bottom: r.bottom }; }).filter((r) => r.bottom > r.top); const top = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return h === e || e.contains(h); };
         const overlap = rects.some((a, i) => rects.some((b, j) => i < j && a.top < b.bottom - .5 && b.top < a.bottom - .5)); const undoShown = top(document.querySelector('#undo-button')); return { n: rects.length, overlap, undoShown, dock: Math.round(d.getBoundingClientRect().height), scrolls: d.scrollHeight > d.clientHeight + 1, x: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
       console.log(`INFO ${L}: ${JSON.stringify(m)}`); eq(`${L}: 重なりなし・横はみ出しなし・一覧の削除を押せる`, [m.overlap, m.x, clicked], [false, 0, true]); eq(`${L}: 通知欄をスクロールしなくても「元に戻す」が見える`, m.undoShown, true);
-      const reach = await p.evaluate(async () => { const bad = []; for (const s of ['#add-form button', '#clear-done', '#export', '#import', '#list li:last-child .actions button:last-child']) { const e = document.querySelector(s); e.scrollIntoView({ block: 'nearest' }); await new Promise((r) => requestAnimationFrame(r)); const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (!(h === e || e.contains(h))) bad.push(s); } return bad; }); eq(`${L}: 本文の操作がスクロールで届く`, reach, []);
+      const reach = await p.evaluate(async () => { const bad = []; for (const s of ['#add-open', '#clear-done', '#export', '#import', '#list li:last-child .actions button:last-child']) { const e = document.querySelector(s); e.scrollIntoView({ block: 'nearest' }); await new Promise((r) => requestAnimationFrame(r)); const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (!(h === e || e.contains(h))) bad.push(s); } return bad; }); eq(`${L}: 本文の操作がスクロールで届く`, reach, []);
       if (what.includes('更新')) { const g = await saved(c); const [d] = await Promise.all([p.waitForEvent('download', { timeout: 4000 }).catch(() => null), upButton(p).click()]); eq(`${L}: 書き出しボタンを押せる`, !!d, true); }
       await p.click('#undo-button'); eq(`${L}: 元に戻すを押せる`, await titles(p), ['X', 'Y', 'Z']); let k = 0; while (await p.locator('#dock button:visible', { hasText: '閉じる' }).count() && k++ < 8) await p.locator('#dock button:visible', { hasText: '閉じる' }).first().click(); eq(`${L}: すべて閉じられ、余白も戻る`, await p.evaluate(() => [document.querySelector('#dock').offsetHeight <= 12, [...document.querySelectorAll('#dock button')].filter((b) => b.getClientRects().length).length]), [true, 0]);
     }

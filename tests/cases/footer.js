@@ -1,6 +1,6 @@
-// フッタの著作権表示、版番号、コミット番号
+// フッタの著作権表示、版番号、コミット番号、リポジトリへのリンク
 const fs = require('fs'), path = require('path');
-const { SOURCE: source, VERSION, launch, dirUrl, tempDir, shot, ok, main } = require('../lib/support');
+const { SOURCE: source, VERSION, launch, dirUrl, tempDir, shot, ok, eq, main, fillAdd, submitAdd } = require('../lib/support');
 // 公開時に書き込まれるため、空でも書き込み済みでもよい。確認では、この行だけを置き換えた複製を開く
 const LINE = /const APP_COMMIT = '[^']*';/.exec(source)?.[0];
 
@@ -9,13 +9,13 @@ main(async () => {
   const url = `${await dirUrl(dir)}index.html`;
   ok('APP_COMMIT の定数は1か所で、空か7〜40桁の16進数', /'([0-9a-f]{7,40})?'/.test(LINE) && source.split(LINE).length === 2 && source.match(/APP_COMMIT\s*=/g).length === 1);
   const browser = await launch();
-  const errors = [];
+  const errors = [], requests = [];
   const open = async (commit, opts = {}) => {
     const file = path.join(dir, 'index.html');
     fs.writeFileSync(file, source.replace(LINE, () => `const APP_COMMIT = ${JSON.stringify(commit).replaceAll('<', '\\u003c')};`));
     const c = await browser.newContext(opts); c.setDefaultTimeout(8000);
     const p = await c.newPage();
-    p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (/error|warning/.test(m.type())) errors.push(m.text()); });
+    p.on('pageerror', (e) => errors.push(String(e))); p.on('request', (r) => { if (r.url() !== url) requests.push(r.url()); }); p.on('console', (m) => { if (/error|warning/.test(m.type())) errors.push(m.text()); });
     await p.goto(url); await p.waitForSelector('#main:not([hidden])');
     return p;
   };
@@ -26,19 +26,19 @@ main(async () => {
     ['前後に空白', ' abc1234', '開発版'], ['末尾に改行', 'abc1234\n', '開発版'], ['HTML', '<img src=x onerror=alert(1)>', '開発版'],
   ]) {
     const p = await open(commit); const text = await p.textContent('footer');
-    ok(`コミット番号 ${label}`, text === `© 2026 3x4and2 ・ v${VERSION} (${shown})` && await p.locator('footer img').count() === 0, text);
+    ok(`コミット番号 ${label}`, text === `© 2026 3x4and2 ・ v${VERSION} (${shown}) ・ GitHub` && await p.locator('footer img').count() === 0, text);
     await p.context().close();
   }
   for (const width of [360, 1000]) for (const colorScheme of ['light', 'dark']) {
     const p = await open('abc1234', { viewport: { width, height: 640 }, colorScheme }); const tag = `${width}px ${colorScheme}`;
     const contrast = await p.evaluate(() => {
       const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-      const [a, b] = [getComputedStyle(document.querySelector('footer')).color, getComputedStyle(document.body).backgroundColor].map(lum).sort((x, y) => y - x);
-      return (a + 0.05) / (b + 0.05);
+      // 本文とリンクの文字の、低いほう
+      return Math.min(...['footer', 'footer a'].map((q) => { const [a, b] = [getComputedStyle(document.querySelector(q)).color, getComputedStyle(document.body).backgroundColor].map(lum).sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }));
     });
     ok(`${tag} コントラスト比 ${contrast.toFixed(2)}`, contrast >= 4.5);
     // 「元に戻す」と通知を同時に出し、最後までスクロールする
-    for (let i = 0; i < 8; i++) { await p.fill('#add-title', 'TODO' + i); await p.press('#add-title', 'Enter'); }
+    for (let i = 0; i < 8; i++) { await fillAdd(p, '#add-title', 'TODO' + i); await submitAdd(p); }
     await p.click('[aria-label="削除: TODO0"]');
     await p.setInputFiles('#import-file', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from('{') });
     await p.waitForFunction(() => document.querySelector('#notices').textContent); await p.waitForTimeout(100);
@@ -56,8 +56,19 @@ main(async () => {
     await p.screenshot({ path: shot(`footer-${width}-${colorScheme}.png`) });
     await p.context().close();
   }
+  // リポジトリへのリンク。新しいタブで開き、opener と referrer を渡さない。表示しただけでは通信しない
+  {
+    const p = await open('abc1234');
+    const links = await p.locator('footer a').evaluateAll((a) => a.map((x) => [x.textContent, x.getAttribute('href'), x.target, x.rel]));
+    eq('GitHub へのリンクが1つだけで、新しいタブに開き、opener と referrer を渡さない', links, [['GitHub', 'https://github.com/teqnika/localtaskmgr', '_blank', 'noopener noreferrer']]);
+    await p.focus('footer a'); const ring = await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+    ok('キーボードでリンクを選べ、フォーカス表示がある', await p.evaluate(() => document.activeElement.matches('footer a')) && ring !== 'none', ring);
+    await p.waitForTimeout(300);
+    ok('表示しただけでは外部へ通信しない', requests.length === 0, requests.join());
+    await p.context().close();
+  }
   // 保存データと更新の判定に使わない
-  const p = await open('abc1234'); await p.fill('#add-title', '保存'); await p.press('#add-title', 'Enter'); await p.waitForTimeout(300);
+  const p = await open('abc1234'); await fillAdd(p, '#add-title', '保存'); await submitAdd(p); await p.waitForTimeout(300);
   const stored = await p.evaluate(() => new Promise((done) => { const q = indexedDB.open('local-todo', 1); q.onsuccess = () => { const s = q.result.transaction('kv').objectStore('kv').getAll(); s.onsuccess = () => { q.result.close(); done(JSON.stringify([s.result, { ...localStorage }])); }; }; }));
   ok('保存データにコミット番号を含まない', stored.includes('保存') && !stored.includes('abc1234'));
   let downloads = 0; p.on('download', () => downloads++);

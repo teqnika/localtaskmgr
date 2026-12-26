@@ -1,6 +1,6 @@
 // 追加欄の期限の初期値(翌日)。時計を固定して進め、下書き、2つのタブ、1.1.0 からの更新も確認する
 const fs = require('fs'), path = require('path');
-const { FILE, VERSION, launch, dirUrl, tempDir, oldVersion, eq, ok, main } = require('../lib/support');
+const { FILE, VERSION, launch, dirUrl, tempDir, oldVersion, eq, ok, main, inAdd, fillAdd, submitAdd, openEdit } = require('../lib/support');
 
 main(async () => {
   const OLD_FILE = oldVersion('1.1.0');
@@ -23,7 +23,7 @@ main(async () => {
   const due = (p) => p.inputValue('#add-due');
   const say = (p) => p.textContent('#message');
   const saved = (p) => p.waitForTimeout(600);
-  const add = async (p, t) => { await p.fill('#add-title', t); await p.press('#add-title', 'Enter'); };
+  const add = async (p, t) => { await fillAdd(p, '#add-title', t); await submitAdd(p); };
   const doc = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('local-todo:data')));
   const dues = async (p) => Object.fromEntries((await doc(p)).todos.map((t) => [t.title, t.due]));
   const draft = async (p) => (await doc(p)).cells['draft:add']?.v ?? null;
@@ -52,8 +52,8 @@ main(async () => {
   await run('追加', DAY, async (c) => {
     const p = await open(c);
     await add(p, '初期値'); const first = await due(p);
-    await p.fill('#add-due', '2027-03-04'); await add(p, '指定'); const second = await due(p);
-    await p.fill('#add-due', ''); await add(p, 'なし'); const third = await due(p); await saved(p);
+    await fillAdd(p, '#add-due', '2027-03-04'); await add(p, '指定'); const second = await due(p);
+    await fillAdd(p, '#add-due', ''); await add(p, 'なし'); const third = await due(p); await saved(p);
     const got = await dues(p);
     eq('初期値・指定・期限なしで追加できる', [got.初期値, got.指定, got.なし], [NEXT, '2027-03-04', '']);
     eq('追加した後は翌日に戻る', [first, second, third], [NEXT, NEXT, NEXT]);
@@ -63,14 +63,14 @@ main(async () => {
 
   // ---- 下書き ----
   await run('何もしない', DAY, async (c) => {
-    let p = await open(c); await p.focus('#add-due'); await saved(p); const none = await draft(p);
+    let p = await open(c); await inAdd(p, () => p.focus('#add-due')); await saved(p); const none = await draft(p);
     p = await again(c, p); eq('初期値だけでは下書きも通知もない', [none, await draft(p), await say(p), await due(p)], [null, null, '', NEXT]);
-    await p.fill('#add-title', 'x'); await saved(p); const some = await draft(p); await p.fill('#add-title', ''); await saved(p);
+    await fillAdd(p, '#add-title', 'x'); await saved(p); const some = await draft(p); await fillAdd(p, '#add-title', ''); await saved(p);
     eq('入力して消せば下書きも消える', [some?.dueDefault, await draft(p)], [true, null]);
   });
   for (const [name, input] of [
-    ['タイトル', (p) => p.fill('#add-title', '途中')],
-    ['優先度', (p) => p.selectOption('#add-priority', 'high')],
+    ['タイトル', (p) => fillAdd(p, '#add-title', '途中')],
+    ['優先度', (p) => inAdd(p, () => p.selectOption('#add-priority', 'high'))],
   ]) await run(`${name}だけ入力`, DAY, async (c) => {
     let p = await open(c); await input(p); p = await again(c, p); const same = await due(p); await shut(p);
     await c.clock.setSystemTime(new Date(DAY2)); p = await open(c);
@@ -80,9 +80,9 @@ main(async () => {
   for (const [name, value] of [['別の日', '2027-03-04'], ['翌日と同じ日', NEXT], ['消した状態', '']]) {
     for (const title of ['途中', '']) await run(`${name}・${title}`, DAY, async (c) => {
       const tag = `${name}(タイトル${title ? 'あり' : 'なし'})`;
-      let p = await open(c); if (title) await p.fill('#add-title', title);
-      if (value === NEXT) await p.fill('#add-due', '2027-01-01');
-      await p.fill('#add-due', value); await shut(p);
+      let p = await open(c); if (title) await fillAdd(p, '#add-title', title);
+      if (value === NEXT) await fillAdd(p, '#add-due', '2027-01-01');
+      await fillAdd(p, '#add-due', value); await shut(p);
       await c.clock.setSystemTime(new Date(DAY2)); p = await open(c);
       eq(`${tag}: そのまま復元する`, [await due(p), await p.inputValue('#add-title'), (await say(p)).includes('復元')], [value, title, true]);
       await c.clock.setSystemTime(new Date('2026-12-27T12:00:00+09:00')); await c.clock.runFor(31000);
@@ -92,21 +92,21 @@ main(async () => {
     });
   }
   await run('キーボードで期限を変える', DAY, async (c) => {
-    let p = await open(c); await p.focus('#add-due'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowDown'); const v = await due(p);
+    let p = await open(c); await inAdd(p, async () => { await p.focus('#add-due'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowDown'); }); const v = await due(p);
     await shut(p); await c.clock.setSystemTime(new Date(DAY2)); p = await open(c);
     eq('キー操作で翌日に選び直した日付も、選んだ日付として復元する', [v, await due(p)], [NEXT, NEXT]);
-    await p.focus('#add-due'); await p.keyboard.press('Delete'); await saved(p);
+    await inAdd(p, async () => { await p.focus('#add-due'); await p.keyboard.press('Delete'); }); await saved(p);
     const d = await draft(p); eq('キー操作で一部を消した状態も、初期値に戻さず下書きに残る', [await due(p), d?.due, d?.dueDefault], ['', '', undefined]);
   });
 
   // ---- 開いたまま日付が変わる ----
   await run('日付が変わる', '2026-12-31T23:59:50+09:00', async (c) => {
-    const p = await open(c); await p.fill('#add-title', '途中'); await saved(p); const before = [await due(p), JSON.stringify(await draft(p))];
+    const p = await open(c); await fillAdd(p, '#add-title', '途中'); await saved(p); const before = [await due(p), JSON.stringify(await draft(p))];
     await c.clock.runFor(40000); await saved(p);
     eq('開いたまま日付が変わると新しい翌日になり、入力と下書きは変わらない', [before[0], await due(p), await p.inputValue('#add-title'), JSON.stringify(await draft(p)) === before[1]], ['2027-01-01', '2027-01-02', '途中', true]);
   });
   await run('日付が変わった直後の追加', '2026-12-31T23:59:50+09:00', async (c) => {
-    const p = await open(c); await p.fill('#add-title', '直後'); await c.clock.setSystemTime(new Date('2027-01-01T00:00:01+09:00')); await p.press('#add-title', 'Enter'); await saved(p);
+    const p = await open(c); await fillAdd(p, '#add-title', '直後'); await c.clock.setSystemTime(new Date('2027-01-01T00:00:01+09:00')); await submitAdd(p); await saved(p);
     eq('表示の更新より先に追加しても、追加した日の翌日になる', [(await dues(p)).直後, await due(p)], ['2027-01-02', '2027-01-02']);
   });
   await run('一覧だけ先に更新', '2026-12-31T23:59:50+09:00', async (c) => {
@@ -116,21 +116,21 @@ main(async () => {
 
   // ---- 2つのタブ ----
   await run('2つのタブ・同じ下書き', DAY, async (c) => {
-    const a = await open(c); await a.fill('#add-title', 'abc'); await a.fill('#add-due', '2027-03-04'); await saved(a);
-    const b = await open(c); const got = await due(b); await a.fill('#add-title', 'abcdef'); await saved(a); await a.press('#add-title', 'Enter'); await saved(b);
+    const a = await open(c); await fillAdd(a, '#add-title', 'abc'); await fillAdd(a, '#add-due', '2027-03-04'); await saved(a);
+    const b = await open(c); const got = await due(b); await fillAdd(a, '#add-title', 'abcdef'); await saved(a); await submitAdd(a); await saved(b);
     eq('別タブの追加で空に戻るときも翌日に戻る', [got, await b.inputValue('#add-title'), await due(b), await draft(b)], ['2027-03-04', '', NEXT, null]);
     await shut(a); const d = await again(c, b); eq('開き直しても復元なし', [await say(d), await due(d)], ['', NEXT]);
   });
   await run('2つのタブ・別の内容', DAY, async (c) => {
-    const a = await open(c), b = await open(c); await a.fill('#add-title', 'A'); await a.fill('#add-due', ''); await saved(a);
-    await b.fill('#add-title', 'B'); await saved(b); await b.press('#add-title', 'Enter'); await saved(a);
+    const a = await open(c), b = await open(c); await fillAdd(a, '#add-title', 'A'); await fillAdd(a, '#add-due', ''); await saved(a);
+    await fillAdd(b, '#add-title', 'B'); await saved(b); await submitAdd(b); await saved(a);
     eq('別の内容なら、期限を消した状態も残る', [await a.inputValue('#add-title'), await due(a), await due(b)], ['A', '', NEXT]);
     await shut(b); const d = await again(c, a); eq('残した入力を復元できる', [await d.inputValue('#add-title'), await due(d)], ['A', '']);
   });
 
   // ---- 1.1.0 からの更新 ----
   for (const [name, title, value] of [['期限が空', '旧下書き', ''], ['期限あり', '旧下書き', '2027-03-04'], ['期限だけ', '', '2027-03-04']]) await run(`1.1.0・${name}`, DAY, async (c) => {
-    use(OLD_FILE); let p = await open(c); await add(p, '旧TODO'); if (title) await p.fill('#add-title', title); if (value) await p.fill('#add-due', value); await saved(p); await shut(p);
+    use(OLD_FILE); let p = await open(c); await add(p, '旧TODO'); if (title) await fillAdd(p, '#add-title', title); if (value) await fillAdd(p, '#add-due', value); await saved(p); await shut(p);
     use(FILE); p = await open(c); await saved(p);
     eq(`1.1.0 の下書き(${name})を保存どおりに復元し、TODO も変えない`, [await p.inputValue('#add-title'), await due(p), await dues(p)], [title, value, { 旧TODO: '' }]);
     const file = c.downloads[0] && JSON.parse(fs.readFileSync(await c.downloads[0].path(), 'utf8'));
@@ -144,7 +144,7 @@ main(async () => {
     const item = { id: 'i', title: '期限なし', due: '', priority: 'mid', memo: '', done: false, createdAt: 1 };
     await p.setInputFiles('#import-file', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ version: 1, todos: [item] })) }); await p.waitForSelector('.item'); await saved(p);
     eq('読み込んだ期限なしの TODO はそのまま', await dues(p), { 期限なし: '' });
-    await p.click('[aria-label="編集: 期限なし"]'); const shown = await p.inputValue('.edit input[type=date]'); await p.fill('.edit textarea', 'メモ'); await p.locator('.edit button[type=submit]').click(); await saved(p);
+    await openEdit(p.locator('[aria-label="編集: 期限なし"]')); const shown = await p.inputValue('.edit input[type=date]'); await p.fill('.edit textarea', 'メモ'); await p.locator('.edit button[type=submit]').click(); await saved(p);
     eq('編集フォームは期限を補わず、保存しても空のまま', [shown, await dues(p), await due(p)], ['', { 期限なし: '' }, NEXT]);
   });
 
