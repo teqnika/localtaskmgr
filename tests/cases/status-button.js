@@ -133,6 +133,14 @@ main(async () => {
     ok(`${tag} 横にはみ出さず、絞り込みの文字も収まる`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.segments span')].every((s) => s.scrollWidth <= s.clientWidth && s.offsetHeight < 50)));
   }, { viewport: { width, height: 700 }, colorScheme });
 
+  // 幅の広い文字(WCAG 1.4.12 の文字間隔 .12em と、文字を大きくした場合)でも、3つの幅がそろって収まる (#41)
+  for (const [name, css] of [['文字間隔 .12em', '*{letter-spacing:.12em !important}'], ['文字間隔 .12em と 20px', '*{letter-spacing:.12em !important}html{font-size:20px}']]) for (const width of [360, 1000]) await run(`広い文字 ${width}`, async (c) => {
+    const p = await open(c); await load(p, [T('a'), T('b', S('inprogress')), T('c', S('close'))]); await p.addStyleTag({ content: css }); await p.waitForTimeout(100);
+    const look = await p.locator('.status').evaluateAll((x) => x.map((n) => { const r = n.getBoundingClientRect(), t = n.closest('.view').querySelector('.title').getBoundingClientRect(); return { w: r.width, fit: n.scrollWidth <= n.clientWidth, apart: t.left >= r.right || t.bottom <= r.top, inside: r.right <= innerWidth, label: n.getAttribute('aria-label'), text: n.innerText }; }));
+    ok(`${name} ${width}px 状態ボタンの幅が同じで、文字が収まり、タイトルと重ならず、画面内にある`, new Set(look.map((l) => l.w)).size === 1 && look.every((l) => l.fit && l.apart && l.inside), JSON.stringify(look));
+    ok(`${name} ${width}px 横にはみ出さず、読み上げと文字が変わらない`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && look.map((l) => l.label).join() === '状態 Open: a,状態 In-Progress: b,状態 Closed: c' && look.map((l) => l.text).join() === 'Open,In-Progress,Closed', JSON.stringify(look));
+  }, { viewport: { width, height: 700 } });
+
   // ---- 絞り込み・件数・並び・一括削除・元に戻す・下書き ----
   await run('一覧', async (c) => {
     let p = await open(c); await load(p, [T('a', { ...S('close'), due: '2020-01-01' }), T('b', { ...S('inprogress'), due: '2020-01-01' }), T('c'), T('d', S('inprogress'))]);
