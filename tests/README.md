@@ -43,10 +43,13 @@ ONLY=JSON node cases/features-and-old-tabs.js
 
 画像と一時ファイルは OS の一時フォルダーに作り、終了時に消します。
 
+Pull Request と `main` へのプッシュでは、GitHub Actions(`.github/workflows/test.yml`)が Linux の Chromium で `node run.js --jobs 3` を実行します。
+
 ## 結果
 
 - 終了コードは、すべて成功なら 0、失敗や途中で止まったものがあれば 1、使い方や環境に問題があれば 2 です。
 - 直していないと分かっている失敗は「既知の失敗」として分けて数え、終了コードに含めません。対象は `lib/support.js` の `KNOWN` に、Issue の番号と一緒に書きます。成功するようになると、その旨を表示します。
+- ときどきだけ失敗するものは、`KNOWN` の項目に `flaky: true` を付けます。成功しても「直っています」とは表示しません。
 
 ## 内容
 

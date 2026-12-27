@@ -1,0 +1,31 @@
+name: テスト
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # 旧版を git show <コミット>:index.html で取り出すため
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install   # package-lock.json がないため npm ci は使えない
+      - run: npx playwright install --with-deps chromium
+      - run: node run.js --jobs 3
