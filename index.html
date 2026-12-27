@@ -272,6 +272,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
             <option value="mid" selected>中</option>
             <option value="low">低</option>
           </select></label>
+        <label class="field wide"><span>メモ</span>
+          <textarea id="add-memo" rows="3"></textarea></label>
       </div>
       <p id="add-error" class="error" role="alert"></p>
       <div class="buttons">
@@ -362,8 +364,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.3.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '4489b0c';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.4.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   const BACKUP_KEY = 'local-todo:backup'; // 更新前の書き出しを済ませた版
   const DATA_KEY = 'local-todo:data';
@@ -1303,8 +1305,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       ...(dueIsDefault && { dueDefault: true }),
       priority: $('add-priority').value,
       categories: addPicker.value(),
+      ...($('add-memo').value && { memo: $('add-memo').value }),
     };
-    return value.title || !dueIsDefault || value.priority !== 'mid' || value.categories.length ? value : null;
+    return value.title || !dueIsDefault || value.priority !== 'mid' || value.categories.length || value.memo ? value : null;
   }
 
   function restoreDrafts() {
@@ -1336,6 +1339,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         updateDefaultDue();
         $('add-priority').value = fields.priority ?? 'mid';
         addPicker.set(fields.categories ?? []);
+        $('add-memo').value = fields.memo ?? '';
         drafts.get(key).shown = shown;
       } else if (key === CATEGORY_ADD_DRAFT_KEY) {
         $('category-name').value = fields.name ?? '';
@@ -2111,7 +2115,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       title: $('add-title').value.trim(),
       due: $('add-due').value,
       priority: $('add-priority').value,
-      memo: '',
+      memo: $('add-memo').value.trim() ? $('add-memo').value : '',
       done: false,
       status: 'open',
       createdAt: Date.now(),
