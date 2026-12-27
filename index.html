@@ -591,7 +591,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         .map(([key, cell]) => [key, { v: cell.v, s: stamp(cell.s), ...(cell.of && { of: stamp(cell.of) }) }])),
     };
     parsed.gone = readGone(data, parsed, stamp);
-    return { doc: merge(EMPTY, { ...parsed, clock }), problems };
+    // stamped: 更新番号付きの形式(1.3.0 より後の書き出しと保存データ)
+    return { doc: merge(EMPTY, { ...parsed, clock }), problems, stamped: Number.isSafeInteger(data?.clock) };
   }
 
   // 1.0 の記録は gone だけにある。同じデータに残っている方は削除されていないので、もう一方の削除と分かる
@@ -653,18 +654,22 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 番号が同じで値が違う場合(旧版のデータ同士)も、統合の順序によらず同じ方を選ぶ
   const wins = (sa, va, sb, vb) => (compareStamp(sa, sb) || (JSON.stringify(va) >= JSON.stringify(vb) ? 1 : -1)) > 0;
 
+  // born が違うときは新しい方を基にし、古い方からは新しい born 以降の変更だけを取り込む。
+  // 作り直し(元に戻す、削除後の変更を残した読み込み)と、その後に別の場所でした変更の両方を残すため
+  const counts = (s, base, order) => order === 0 || compareStamp(s, base.born) >= 0;
+
   function mergeRecord(a, b) {
     const order = compareStamp(a.born, b.born);
-    if (order) return order > 0 ? a : b;
-    const merged = { f: {}, v: {}, born: a.born, cats: new Map(a.cats) };
-    for (const name of Object.keys(a.f)) {
-      const from = wins(a.v[name], a.f[name], b.v[name], b.f[name]) ? a : b;
+    const [base, other] = order >= 0 ? [a, b] : [b, a];
+    const merged = { f: {}, v: {}, born: base.born, cats: new Map(base.cats) };
+    for (const name of Object.keys(base.f)) {
+      const from = !counts(other.v[name], base, order) || wins(base.v[name], base.f[name], other.v[name], other.f[name]) ? base : other;
       merged.f[name] = from.f[name];
       merged.v[name] = from.v[name];
     }
-    for (const [id, entry] of b.cats) {
+    for (const [id, entry] of other.cats) {
       const current = merged.cats.get(id);
-      if (!current || !wins(current[1], current[0], entry[1], entry[0])) merged.cats.set(id, entry);
+      if (counts(entry[1], base, order) && (!current || !wins(current[1], current[0], entry[1], entry[0]))) merged.cats.set(id, entry);
     }
     return merged;
   }
@@ -716,10 +721,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
           if (older(b.gone[kind].get(id), rec.born)) return false;
           continue;
         }
+        // mergeRecord と同じく、b の born の方が新しければ、それ以降の変更だけを比べる
         const order = compareStamp(other.born, rec.born);
-        if (order > 0) continue;
-        if (order < 0 || Object.keys(rec.v).some((n) => older(other.v[n], rec.v[n]))) return false;
-        for (const [c, [, s]] of rec.cats) if (older(other.cats.get(c)?.[1], s)) return false;
+        if (order < 0) return false;
+        if (Object.keys(rec.v).some((n) => counts(rec.v[n], other, order) && older(other.v[n], rec.v[n]))) return false;
+        for (const [c, [, s]] of rec.cats) if (counts(s, other, order) && older(other.cats.get(c)?.[1], s)) return false;
       }
     }
     for (const kind of ['todos', 'categories']) {
@@ -735,6 +741,24 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       if (older(other?.s, s) && !(lenient && v === null && (other?.v ?? null) === null)) return false;
     }
     return true;
+  }
+
+  // 削除の記録 gone より後に変更された記録を、最後の変更の番号で作り直したものとして返す。
+  // JSON の読み込みで、JSON 側の削除より後にこの端末でした変更を残すため。d は書き換えない
+  function revive(d, gone) {
+    const latest = (list) => list.filter(Boolean).reduce((x, y) => (x && compareStamp(x, y) >= 0 ? x : y), undefined);
+    let result = d;
+    for (const kind of ['todos', 'categories']) {
+      for (const [id, rec] of d[kind]) {
+        const g = latest([gone[kind].get(id), gone.unknown.get(id)]);
+        if (!g || compareStamp(rec.born, g) > 0) continue;
+        const last = latest([rec.born, ...Object.values(rec.v), ...[...rec.cats.values()].map(([, s]) => s)]);
+        if (compareStamp(last, g) <= 0) continue;
+        if (result === d) result = { ...d, todos: new Map(d.todos), categories: new Map(d.categories) };
+        result[kind].set(id, { ...rec, born: last });
+      }
+    }
+    return result;
   }
 
   function statusOf(d, id, rec) {
@@ -812,6 +836,21 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     view.categories = view.categories.filter((c) => !replaced.has(c.id));
     tidyCategories(view.todos, view.categories);
     return true;
+  }
+
+  // d の同名のカテゴリをまとめた内容を返す。書き出しを旧版でも読めるようにするため(旧版は同名を拒否する)。
+  // doc と画面の状態は変えない
+  function joined(d) {
+    const view = viewOf(d);
+    if (!joinSameNames(view)) return d;
+    const kept = [doc, todos, categories];
+    [doc, { todos, categories }] = [d, view];
+    try {
+      recordChanges();
+      return doc;
+    } finally {
+      [doc, todos, categories] = kept;
+    }
   }
 
   // doc を画面用の状態に反映する。整理のために doc を変えた場合は needsSave を立てる
@@ -1114,9 +1153,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // 済みの記録を残せないときは、開くたびに繰り返さないよう自動では書き出さず、ボタンだけを出す
   function startBackup(source, recorded) {
-    const view = viewOf(source);
-    joinSameNames(view);
-    const text = backupText(view);
+    const text = backupText(joined(source));
     const now = new Date();
     const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join('');
     const name = `todo-backup-before-update-${APP_VERSION}-${dateString(now)}-${time}.json`;
@@ -2376,13 +2413,54 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // ---- 書き出しと読み込み ----
 
-  function backupText(view) {
+  // 保存データと同じく更新番号と削除の記録を含め、読み込み時に項目ごとに新しい方を残せるようにする。
+  // 設定と下書きは含めない。status は旧版(1.2.0 以降)向けの写しで、この版は cells の印を使う
+  function backupText(d) {
+    const view = viewOf(d);
+    const { clock, categories: list, todos: items, gones } = JSON.parse(docText(d));
+    const find = (records) => new Map(records.map((x) => [x.id, x]));
+    const [listById, itemsById] = [find(list), find(items)];
     return JSON.stringify({
       version: 1,
+      clock,
       exportedAt: new Date().toISOString(),
-      categories: view.categories.map(({ id, name, color }) => ({ id, name, color })),
-      todos: view.todos,
+      categories: view.categories.map((c) => listById.get(c.id)),
+      todos: view.todos.map((t) => {
+        const item = itemsById.get(t.id);
+        // 画面と同じ順に並べる。カテゴリの一覧にない ID も、統合のために残す
+        return { ...item, categories: [...new Set([...t.categories, ...item.categories])], status: t.status };
+      }),
+      gones,
+      cells: Object.fromEntries([...d.cells].filter(([key]) => key.startsWith(STATUS_PREFIX))),
     }, null, 2);
+  }
+
+  // 更新番号付きの JSON を、項目ごとに新しい方を残して統合する。新しさは時刻ではなく更新番号で決める。
+  // この端末で削除したものは、JSON の中で削除の後に変更されていても戻さない(削除を優先する)。
+  // JSON 側の削除より後にこの端末で変更したものは残す
+  function importDoc(incoming) {
+    readLocal();
+    const was = viewOf(doc);
+    const marks = [...incoming.cells].filter(([key]) => key.startsWith(STATUS_PREFIX));
+    doc = revive(doc, incoming.gone);
+    absorb({ ...incoming, cells: new Map(marks) });
+    save();
+    render();
+    const now = viewOf(doc);
+    const [before, after] = [was.todos, now.todos].map((list) => new Map(list.map((t) => [t.id, JSON.stringify(t)])));
+    const count = { added: 0, updated: 0, same: 0, skipped: 0 };
+    for (const id of incoming.todos.keys()) {
+      const key = !after.has(id) ? 'skipped' : !before.has(id) ? 'added' : before.get(id) === after.get(id) ? 'same' : 'updated';
+      count[key]++;
+    }
+    const removed = [...before.keys()].filter((id) => !after.has(id)).length;
+    const newCategories = now.categories.filter((c) => !was.categories.some((x) => x.id === c.id)).length;
+    const extra = [
+      count.skipped && `削除済みのため除外 ${count.skipped}件`,
+      removed && `この端末から削除 ${removed}件`,
+      newCategories && `カテゴリの追加 ${newCategories}件`,
+    ].filter(Boolean).map((s) => `、${s}`).join('');
+    say(`${incoming.todos.size}件を読み込みました(新規 ${count.added}件、更新 ${count.updated}件、変化なし ${count.same}件${extra})。`);
   }
 
   // ダウンロードを始める。ブラウザに止められても検知できないため、true は完了を意味しない
@@ -2401,7 +2479,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
 
   $('export').addEventListener('click', () => {
-    const started = downloadJson(backupText({ todos, categories }), `todo-backup-${dateString(new Date())}.json`);
+    const started = downloadJson(backupText(doc), `todo-backup-${dateString(new Date())}.json`);
     say(started ? `${todos.length}件を書き出しました。` : '書き出せませんでした。');
   });
 
@@ -2420,6 +2498,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     } finally {
       e.target.value = '';
     }
+    // 番号付きでも問題があるファイルは、下の parseData に拒否させる
+    const parsed = parseDoc(text);
+    if (parsed.stamped && !parsed.problems.length) {
+      importDoc(parsed.doc);
+      return;
+    }
+    // 番号のない旧形式(1.3.0 以前)は、読み込んだ内容で上書きする
     const { items, categories: incoming, problems, legacy, sources } = parseData(text);
     if (problems.length) {
       const more = problems.length > 1 ? `(ほか${problems.length - 1}件の問題)` : '';

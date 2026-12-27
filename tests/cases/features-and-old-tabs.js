@@ -7,9 +7,9 @@ const short = (u) => { const host = /^https?:\/\/[^/?#]*/i.exec(u)[0].length; re
 const shownText = (text, urls) => { let out = '', at = 0; for (const u of urls) { const i = text.indexOf(u, at); out += text.slice(at, i) + short(u); at = i + u.length; } return out + text.slice(at); };
 
 main(async () => {
-  const { eq, install, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, manage, addCat, importText, overflow, notice, deaf, run, external, finish, openAdd, closeAdd, inAdd, fillAdd, openEdit } = await start();
+  const { eq, install, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, manage, addCat, editCat, delCat, importText, overflow, notice, deaf, run, external, finish, openAdd, closeAdd, inAdd, fillAdd, openEdit } = await start();
 
-  const V10 = oldVersion('1.0'), V11 = oldVersion('1.1.0'), V121 = oldVersion('1.2.1'), ST = ['open', 'inprogress', 'close'];
+  const V10 = oldVersion('1.0'), V11 = oldVersion('1.1.0'), V120 = oldVersion('1.2.0'), V121 = oldVersion('1.2.1'), ST = ['open', 'inprogress', 'close'];
   const at = (c, f, o) => { install(f); return open(c, o); };
   const sb = (p, t) => row(p, t).locator('.view > button.status');
   const st = async (p) => Object.fromEntries((await dump(p)).todos.map((t) => [t.title, t.status]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
@@ -174,8 +174,54 @@ main(async () => {
 
   await run('JSON', async (ctx) => {
     let c = await ctx(); let p = await seed3(c); await setSt(p, 'A', 'inprogress'); await setSt(p, 'B', 'close'); const d = await dump(p); eq('書き出しの status と done', d.todos.map((t) => [t.title, t.status, t.done]).sort(), [['A', 'inprogress', false], ['B', 'close', true], ['C', 'open', false]]);
-    const c2 = await ctx(); const q = await at(c2, FILE); await importText(q, d.text); await reload(q); eq('別環境へ完全に復元', (await dump(q)).todos, d.todos); await setSt(q, 'A', 'close'); await importText(q, d.text); eq('上書きで状態も戻る', await st(q), { A: 'inprogress', B: 'close', C: 'open' });
-    for (const [v, f] of [['1.0', V10], ['1.1.0', V11]]) { const o = await at(await ctx(), f); await importText(o, d.text); eq(`${VERSION} の JSON を ${v} で読める`, (await dump(o)).todos.map((t) => [t.title, t.done]).sort(), [['A', false], ['B', true], ['C', false]]); }
+    const c2 = await ctx(); const q = await at(c2, FILE); await importText(q, d.text); await reload(q); eq('別環境へ完全に復元', (await dump(q)).todos, d.todos); await setSt(q, 'A', 'close'); await importText(q, d.text); eq('古い JSON を読み込んでも、新しい状態は残る', await st(q), { A: 'close', B: 'close', C: 'open' });
+    await setSt(p, 'A', 'close'); await setSt(p, 'C', 'inprogress'); const d2 = await dump(p); await importText(q, d2.text); eq('新しい JSON を読み込むと、状態も新しい方になる', await st(q), { A: 'close', B: 'close', C: 'inprogress' });
+    // 複数のタブ(同じ保存先)で、片方が JSON を読み込んでも、もう片方の変更や削除が失われない(#5)
+    for (const first of ['読み込む側が先に開く', '変更する側が先に開く']) {
+      const c4 = await ctx(); let a = await at(c4, FILE); await addCat(a, 'K'); for (const t of ['A', 'B', 'C']) await add(a, t, t === 'C' ? ['K'] : []); await settle(a);
+      const json = (await dump(a)).text; let b = await at(c4, FILE); if (first === '読み込む側が先に開く') { await a.reload(); await settle(a); }
+      await add(b, 'D'); await btn(row(b, 'C'), '削除').click(); await delCat(b, 'K'); await setSt(b, 'B', 'inprogress'); await settle(b);
+      await importText(a, json); await settle(a); await reload(a); await reload(b);
+      for (const [who, p] of [['読み込んだタブ', a], ['変更したタブ', b]]) eq(`複数タブ(${first}): ${who}は、もう片方の追加・削除・状態を失わず、削除したものも戻らない`, [await titles(p), await st(p), (await dump(p)).categories], [['A', 'B', 'D'], { A: 'open', B: 'inprogress', D: 'open' }, []]);
+      // 読み込んだ側の削除も、別のタブでその JSON を読み込んでも戻らない
+      await btn(row(a, 'A'), '削除').click(); await settle(a); await importText(b, json); await settle(b); await reload(a); await reload(b);
+      eq(`複数タブ(${first}): 削除した A は、別のタブの読み込みでも戻らない`, [await titles(a), await titles(b)], [['B', 'D'], ['B', 'D']]);
+    }
+    const jsonOf = async (p) => JSON.parse((await dump(p)).text);
+    {
+      // 書き出しの cells は状態の印(status:)だけで、設定と下書きを含めない
+      const p5 = await seed3(await ctx()); await setSt(p5, 'A', 'inprogress'); await p5.locator('input[name=filter][value=done]').check({ force: true }); await manage(p5); await p5.fill('#category-name', '下書き'); await p5.waitForTimeout(600); await settle(p5);
+      const kinds = (cells) => [...new Set(Object.keys(cells).map((k) => k.split(':')[0]))].sort();
+      const stored = kinds(JSON.parse((await lsAll(p5))['local-todo:data']).cells); eq('保存データには設定と下書きと状態の印がある', ['draft', 'settings', 'status'].every((k) => stored.includes(k)), true);
+      eq('書き出しの cells は状態の印だけ', kinds((await jsonOf(p5)).cells), ['status']);
+    }
+    // 別の端末(X と Y)の間の削除と変更。新しさは更新番号で比べるため、変更の番号が削除より後であることも確かめる(#5)
+    const lastOf = (rec) => Math.max(...[rec.v.born, ...Object.values(rec.v).filter(Array.isArray), ...Object.values(rec.v.c ?? {})].filter((s) => Array.isArray(s) && typeof s[0] === 'number').map((s) => s[0]));
+    const devices = async () => { const x = await at(await ctx(), FILE); await addCat(x, 'K'); await add(x, 'A'); await add(x, 'B'); await settle(x); const y = await at(await ctx(), FILE); await importText(y, (await dump(x)).text); await settle(y); return [x, y]; };
+    const editAK = async (p) => { for (const s of ['inprogress', 'close', 'open', 'inprogress']) await setSt(p, 'A', s); await editCat(p, 'K', { name: 'K2' }); await editCat(p, 'K2', { name: 'K' }); await editCat(p, 'K', { color: 'blue' }); await settle(p); };
+    const changedAfter = (from, gones) => { const a = from.todos.find((t) => t.title === 'A'), k = from.categories.find((c) => c.name === 'K'); return [lastOf(a) > gones.todos[a.id][0], lastOf(k) > gones.categories[k.id][0]]; };
+    {
+      // (a) Y で削除した A と K は、X で削除より後に変更された JSON を読み込んでも戻らない(削除を優先する)
+      const [x, y] = await devices(); await btn(row(y, 'A'), '削除').click(); await delCat(y, 'K'); await settle(y); await editAK(x);
+      const fromX = await jsonOf(x); eq('X の A と K の変更は、Y の削除より後の番号', changedAfter(fromX, (await jsonOf(y)).gones), [true, true]);
+      await importText(y, JSON.stringify(fromX)); await settle(y); await reload(y); eq('この端末で削除した TODO とカテゴリは、削除の後に変更された JSON からも戻らない', [await titles(y), (await dump(y)).categories], [['B'], []]);
+    }
+    {
+      // (b) X で削除した A と K は、Y で削除より後に変更していれば、X の JSON を読み込んでも残る
+      const [x, y] = await devices(); await btn(row(x, 'A'), '削除').click(); await delCat(x, 'K'); await settle(x); await editAK(y);
+      const fromX = await jsonOf(x); eq('Y の A と K の変更は、X の削除より後の番号', changedAfter(await jsonOf(y), fromX.gones), [true, true]);
+      await importText(y, JSON.stringify(fromX)); await settle(y); await reload(y); const r = await dump(y);
+      eq('JSON 側で削除されていても、この端末で後から変更した TODO とカテゴリは残る', [await titles(y), (await st(y)).A, r.categories.map((c) => [c.name, c.color])], [['A', 'B'], 'inprogress', [['K', 'blue']]]);
+    }
+    {
+      // (c) 往復: X で削除した A と K を Y で削除より後に変更すると、Y が X の JSON を読み込んでも残り、その後 X が Y の JSON を読み込むと X にも戻る(後の変更を残す)
+      const [x, y] = await devices(); await btn(row(x, 'A'), '削除').click(); await delCat(x, 'K'); await settle(x); await editAK(y);
+      const fromX = await jsonOf(x); eq('往復: Y の A と K の変更は、X の削除より後の番号', changedAfter(await jsonOf(y), fromX.gones), [true, true]);
+      await importText(y, JSON.stringify(fromX)); await settle(y); await reload(y); eq('往復: Y が X の JSON を読み込んでも A は残る', await titles(y), ['A', 'B']);
+      await importText(x, (await dump(y)).text); await settle(x); await reload(x); const r = await dump(x);
+      eq('往復: X が Y の JSON を読み込むと、A と K が Y の変更内容で戻る', [await titles(x), (await st(x)).A, r.categories.map((c) => [c.name, c.color])], [['A', 'B'], 'inprogress', [['K', 'blue']]]);
+    }
+    for (const [v, f] of [['1.0', V10], ['1.1.0', V11], ['1.2.0', V120], ['1.2.1', V121]]) { const o = await at(await ctx(), f); await importText(o, d.text); eq(`${VERSION} の JSON を ${v} で読める`, (await dump(o)).todos.map((t) => [t.title, t.done]).sort(), [['A', false], ['B', true], ['C', false]]); }
     const base = (await dump(q)).todos; for (const s of ['bogus', '', null, 1, {}, 'OPEN', '__proto__', '<img>']) { await importText(q, pack([mk('z', { status: s })])); eq(`不正な status を拒否: ${JSON.stringify(s)}`, [(await notice(q)).includes('読み込めませんでした'), (await dump(q)).todos], [true, base]); }
     const c3 = await ctx(); const r = await at(c3, FILE); await importText(r, pack([old('n1', { done: true }), old('n2'), mk('m1', { done: true, status: 'open' }), mk('m2', { done: false, status: 'close' }), mk('m3', { done: true, status: 'inprogress' })])); eq('status なしと、done との食い違いは done に合わせる', await st(r), { 'T-m1': 'close', 'T-m2': 'open', 'T-m3': 'close', 'T-n1': 'close', 'T-n2': 'open' });
     const strip = JSON.stringify({ ...JSON.parse(d.text), todos: d.todos.map(({ status, ...t }) => t) }); await importText(q, strip); console.log('INFO inprogress の TODO に、status のない旧版 JSON を上書きすると', JSON.stringify(await st(q)));
