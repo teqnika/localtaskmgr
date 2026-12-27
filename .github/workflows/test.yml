@@ -14,7 +14,12 @@ concurrency:
 
 jobs:
   test:
+    name: テスト (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # 1組が失敗しても、ほかの組の結果も見る
+      matrix:
+        shard: [1, 2, 3, 4]   # 組数を変えるときは、下の --shard の組数も合わせる
     timeout-minutes: 30
     defaults:
       run:
@@ -28,4 +33,4 @@ jobs:
           node-version: 24
       - run: npm install   # package-lock.json がないため npm ci は使えない
       - run: npx playwright install --with-deps chromium
-      - run: node run.js --jobs 3
+      - run: node run.js --jobs 3 --shard ${{ matrix.shard }}/4
