@@ -58,6 +58,7 @@ ONLY=JSON node cases/features-and-old-tabs.js
 | `drafts-undo-favicon` | 2つのタブの下書き、「元に戻す」、画面下の通知、Favicon |
 | `features-and-old-tabs` | 期限、n キー、状態、状態の印の掃除、リンク、JSON と、旧版のタブとの同時使用 |
 | `footer` | 著作権表示、版番号、コミット番号、リポジトリへのリンク |
+| `header-counts` | ヘッダの件数(未完了・完了・期限切れ)、件数を押す絞り込みとラジオの連動、キーボード操作、再読み込み、日付の変わり目、360px と 1000px・ライト/ダークでの表示(999件を含む)、旧版のタブでの期限切れの絞り込み値 |
 | `links` | タイトルとメモの URL のリンク化 |
 | `rows-and-sort` | 行のカテゴリでの絞り込み、タイトルとカテゴリ名を押して編集、長い URL の短い表示、並び順の初期値と旧版で保存した並び順 |
 | `shortcut-and-delete-button` | n キーと、削除ボタン(アイコン)の大きさ、名前、色 |

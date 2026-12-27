@@ -213,7 +213,7 @@ main(async () => {
   ok('期限順', (await titles(p)).join() === '昨日,今日,明日,なし,済');
   await p.selectOption('#sort', 'priority');
   ok('優先度順', (await titles(p)).join() === '明日,今日,なし,昨日,済');
-  ok('未完了件数', (await p.textContent('#count')) === '未完了 4件 ・ 完了 1件');
+  ok('未完了件数', (await p.textContent('#count')) === '未完了 4件 ・ 完了 1件 ・ 期限切れ 1件');
   await p.fill('#search', 'abc'); ok('メモ検索', (await titles(p)).join() === '今日'); await p.fill('#search', '');
   await p.check('input[value=open]');
   await p.reload();
