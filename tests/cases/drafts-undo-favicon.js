@@ -185,7 +185,7 @@ main(async () => {
 
   // ---- 4. Favicon ----
   const csp = source.match(/Content-Security-Policy" content="([^"]*)"/)[1];
-  ok('CSP に足したのは img-src data: だけ', csp === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:", csp);
+  ok('CSP に足したのは img-src data: と、版の確認の connect-src 1か所だけ', csp === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json", csp);
   const icons = [...source.matchAll(/<link\b[^>]*rel="([^"]*icon[^"]*)"[^>]*href="([^"]*)"/g)];
   ok('アイコンは SVG の data: URI が1つだけ', icons.length === 1 && icons[0][1] === 'icon' && icons[0][2].startsWith('data:image/svg+xml,'));
   // headless shell は Favicon を読まないため、通常の Chromium(新しい headless)で、対照のページと比べる

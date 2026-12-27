@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json">
 <title>TODO</title>
 <!-- 明るいタブでも暗いタブでも見えるよう、アクセント色と同じ色相の中間の明るさにしている -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233a7fb0'/%3E%3Cpath d='M8 17l6 6 10.5-13' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -213,6 +213,8 @@ button.tag:hover { border-color: var(--tag-text); text-decoration: underline; }
 .backup { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
 .backup p { font-size: .875rem; color: var(--muted); margin: 2px 0 10px; }
 .backup div { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.backup label input { flex: none; width: 20px; height: 20px; margin: 0; cursor: pointer; }
 
 /* 3x4 の x が、フォントの合字で × に変わるのを防ぐ */
 footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
@@ -355,9 +357,15 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         <input type="file" id="import-file" accept=".json,application/json" aria-label="読み込む JSON ファイル" hidden>
       </div>
     </section>
+
+    <section class="backup" aria-labelledby="update-heading">
+      <h2 id="update-heading">更新の確認</h2>
+      <label><input type="checkbox" id="update-check" checked>新しい版を自動で確認する(1日1回)</label>
+      <p>確認のとき、GitHub から版番号だけを受け取ります。IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。</p>
+    </section>
   </main>
 
-  <footer>© 2026 3x4and2 ・ <span id="app-version"></span> ・ <a href="https://github.com/teqnika/localtaskmgr" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  <footer>© 2026 3x4and2 ・ <span id="app-version"></span> ・ <a href="https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">最新版を確認</a> ・ <a href="https://github.com/teqnika/localtaskmgr" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
 </div>
 
 <div id="dock" class="dock">
@@ -380,9 +388,15 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.4.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '14887c5';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.5.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '66670e7';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
+  // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
+  const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
+  const CHANGELOG_URL = 'https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md';
+  const UPDATE_CELL = 'settings:update-check'; // 'off' のときだけ確認しない
+  const INFORMED_CELL = 'update:informed';     // 初回の案内を出した
+  const CHECKED_CELL = 'update:checked';       // 最後に確認した日
   const BACKUP_KEY = 'local-todo:backup'; // 更新前の書き出しを済ませた版
   const DATA_KEY = 'local-todo:data';
   const LEGACY_PREFIX = 'local-todo:'; // 旧版は設定(settings)と下書き(draft:…)を別々のキーに保存していた
@@ -1811,6 +1825,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       return;
     }
     renderPending = false;
+    $('update-check').checked = updateOn();
     renderCategories();
 
     const list = $('list');
@@ -2600,6 +2615,88 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   });
   window.addEventListener('pagehide', persist);
 
+  // ---- 新しい版の確認 ----
+
+  // 記録は cells に置く。localStorage だけでは、file:// で消えたときにオフの設定が失われるため
+  const updateOn = () => doc.cells.get(UPDATE_CELL)?.v !== 'off';
+  let updateAbort = null;
+
+  function setUpdateCheck(on) {
+    setCell(UPDATE_CELL, on ? 'on' : 'off');
+    save();
+    $('update-check').checked = on;
+    if (!on) updateAbort?.abort();
+  }
+  $('update-check').addEventListener('change', (e) => setUpdateCheck(e.target.checked));
+
+  // 同時に開いた複数のタブが、通信や案内を重ねないようにする。ほかのタブが先に記録していれば false
+  async function claim(key, v) {
+    const run = () => {
+      if (readLocal()) render();
+      if (!updateOn() || doc.cells.get(key)?.v === v) return false;
+      setCell(key, v);
+      save();
+      return true;
+    };
+    let locked = false;
+    try {
+      return await navigator.locks.request('local-todo:update', () => { locked = true; return run(); });
+    } catch {
+      return !locked && run();   // Locks API が使えないときは、ロックなしで進める
+    }
+  }
+
+  // 失敗しても何も表示しない。初回は案内だけを出し、通信は次に開いたときから
+  async function checkForUpdate() {
+    if (!updateOn()) return;
+    if (!doc.cells.get(INFORMED_CELL)?.v) {
+      if (!await claim(INFORMED_CELL, true)) return;
+      setNotice('update-info', '新しい版があるかを、1日1回 GitHub に確かめます。そのとき IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。止めるには、下の「更新の確認」のチェックを外してください。', {
+        className: 'notice info',
+        label: '確認を止める',
+        run: () => {
+          setUpdateCheck(false);
+          setNotice('update-info', '');
+          heading.focus({ preventScroll: true });
+        },
+      });
+      return;
+    }
+    const today = dateString(new Date());
+    if (doc.cells.get(CHECKED_CELL)?.v === today || navigator.onLine === false) return;
+    // 後から開いたタブが同じ日に重ねて確かめないよう、通信の前に記録する
+    if (!await claim(CHECKED_CELL, today)) return;
+    const abort = updateAbort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 5000);
+    try {
+      const res = await fetch(UPDATE_URL, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: abort.signal });
+      if (!res.ok) return;
+      const reader = res.body.getReader();
+      const chunks = [];
+      for (let size = 0, part; !(part = await reader.read()).done;) {
+        size += part.value.length;
+        if (size > 1024) return abort.abort();
+        chunks.push(part.value);
+      }
+      const version = JSON.parse(await new Blob(chunks).text())?.version;
+      if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) return;
+      const mine = APP_VERSION.split('.').map(Number);
+      const diff = version.split('.').map((n, i) => n - mine[i]).find((d) => d !== 0);
+      if (diff > 0 && updateOn()) {
+        setNotice('update-newer', `新しい版 ${version} があります(今の版は ${APP_VERSION})。変更点と更新の手順を確認してください。`, {
+          className: 'notice info',
+          label: '変更点を開く',
+          run: () => window.open(CHANGELOG_URL, '_blank', 'noopener,noreferrer'),
+        });
+      }
+    } catch {
+      // 通信の失敗、打ち切り、不正な応答は知らせない
+    } finally {
+      clearTimeout(timer);
+      if (updateAbort === abort) updateAbort = null;
+    }
+  }
+
   // ---- 起動 ----
 
   const commitLabel = /^[0-9a-f]{7,40}$/i.test(APP_COMMIT) ? APP_COMMIT.slice(0, 7) : '開発版';
@@ -2660,6 +2757,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (savedLocal === doc || savedDb === doc) {
       for (const key of legacyKeys()) localStorage.removeItem(key);
     }
+    checkForUpdate();
   }
   start();
 })();

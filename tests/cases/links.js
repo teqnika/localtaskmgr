@@ -41,7 +41,7 @@ main(async () => {
     ok(`範囲: ${JSON.stringify(text).slice(0, 90)}`, JSON.stringify(orig) === JSON.stringify(want) && m.text === shownText(text, want) && ['', 'A'].includes(m.kinds)
       && m.links.every(([t, h, target, rel, title], k) => t === short(orig[k]) && title === (t === orig[k] ? null : orig[k]) && h === new URL(orig[k]).href && target === '_blank' && rel === 'noopener noreferrer'), JSON.stringify(m)); });
   await p.waitForTimeout(500); eq('表示しただけでは外部へ通信しない', c.hits, []);
-  ok('先読みを促す要素がなく、CSP は緩んでいない', await p.evaluate(() => !document.querySelector('link[rel*=pre], link[rel=dns-prefetch]') && document.querySelector('meta[http-equiv=Content-Security-Policy]').content === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"));
+  ok('先読みを促す要素がなく、CSP は版の確認の1か所のほかに緩んでいない', await p.evaluate(() => !document.querySelector('link[rel*=pre], link[rel=dns-prefetch]') && document.querySelector('meta[http-equiv=Content-Security-Policy]').content === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json"));
   await c.close();
 
   // ---- 操作 ----

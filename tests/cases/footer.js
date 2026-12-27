@@ -1,4 +1,4 @@
-// フッタの著作権表示、版番号、コミット番号、リポジトリへのリンク
+// フッタの著作権表示、版番号、コミット番号、「最新版を確認」とリポジトリへのリンク
 const fs = require('fs'), path = require('path');
 const { SOURCE: source, VERSION, launch, dirUrl, tempDir, shot, ok, eq, main, fillAdd, submitAdd } = require('../lib/support');
 // 公開時に書き込まれるため、空でも書き込み済みでもよい。確認では、この行だけを置き換えた複製を開く
@@ -26,7 +26,7 @@ main(async () => {
     ['前後に空白', ' abc1234', '開発版'], ['末尾に改行', 'abc1234\n', '開発版'], ['HTML', '<img src=x onerror=alert(1)>', '開発版'],
   ]) {
     const p = await open(commit); const text = await p.textContent('footer');
-    ok(`コミット番号 ${label}`, text === `© 2026 3x4and2 ・ v${VERSION} (${shown}) ・ GitHub` && await p.locator('footer img').count() === 0, text);
+    ok(`コミット番号 ${label}`, text === `© 2026 3x4and2 ・ v${VERSION} (${shown}) ・ 最新版を確認 ・ GitHub` && await p.locator('footer img').count() === 0, text);
     await p.context().close();
   }
   for (const width of [360, 1000]) for (const colorScheme of ['light', 'dark']) {
@@ -56,11 +56,11 @@ main(async () => {
     await p.screenshot({ path: shot(`footer-${width}-${colorScheme}.png`) });
     await p.context().close();
   }
-  // リポジトリへのリンク。新しいタブで開き、opener と referrer を渡さない。表示しただけでは通信しない
+  // 「最新版を確認」とリポジトリへのリンク。新しいタブで開き、opener と referrer を渡さない。表示しただけでは通信しない
   {
     const p = await open('abc1234');
     const links = await p.locator('footer a').evaluateAll((a) => a.map((x) => [x.textContent, x.getAttribute('href'), x.target, x.rel]));
-    eq('GitHub へのリンクが1つだけで、新しいタブに開き、opener と referrer を渡さない', links, [['GitHub', 'https://github.com/teqnika/localtaskmgr', '_blank', 'noopener noreferrer']]);
+    eq('リンクは CHANGELOG.md と GitHub の2つだけで、新しいタブに開き、opener と referrer を渡さない', links, [['最新版を確認', 'https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md', '_blank', 'noopener noreferrer'], ['GitHub', 'https://github.com/teqnika/localtaskmgr', '_blank', 'noopener noreferrer']]);
     await p.focus('footer a'); const ring = await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
     ok('キーボードでリンクを選べ、フォーカス表示がある', await p.evaluate(() => document.activeElement.matches('footer a')) && ring !== 'none', ring);
     await p.waitForTimeout(300);
