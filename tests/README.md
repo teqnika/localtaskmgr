@@ -12,7 +12,7 @@ npm install
 npx playwright install chromium
 ```
 
-旧版(1.0、1.1.0、1.2.0、1.2.1、1.3.0)は git の履歴から取り出します。浅い clone では、先に `git fetch --unshallow` を実行してください。
+旧版(1.0、1.1.0、1.2.0、1.2.1、1.3.0、1.4.0)は git の履歴から取り出します。浅い clone では、先に `git fetch --unshallow` を実行してください。
 
 ## 実行
 
@@ -69,8 +69,9 @@ Pull Request と `main` へのプッシュでは、GitHub Actions(`.github/workf
 | `status-button` | 状態ボタンの操作、表示、続けて押したときの動き、件数、空白だけのメモ、旧版からの更新 |
 | `storage-and-categories` | カテゴリ、複数のタブ、大量のデータ、保存先の消失と故障、繰り返しの開き直し |
 | `todos-and-categories` | 一覧、編集、カテゴリ、JSON、保存データの統合、表示の全般 |
-| `update-from-old` | 1.0、1.1.0、1.2.0、1.2.1、1.3.0 からの更新、自動書き出し、通知(版ごとに1回ずつ実行) |
+| `update-check` | 新しい版の確認(初回の案内、1日1回、オフ、通信先と CSP、失敗や不正な応答、5秒の打ち切り、1KB の上限、オフライン、別のタブと旧版 1.4.0 との同時使用、同時に開いた2つのタブで通信と案内が1回、Locks API がないとき、JSON に入らないこと、360px と 1000px・ライト/ダーク、キーボード操作、`version.json` と `APP_VERSION` の一致) |
+| `update-from-old` | 1.0、1.1.0、1.2.0、1.2.1、1.3.0、1.4.0 からの更新、自動書き出し、通知(版ごとに1回ずつ実行) |
 
-`lib/` は共通の処理です。`fixtures/` は、履歴にない最初の版が localStorage に保存した内容です。
+`lib/` は共通の処理です。新しい版の確認は、本物の GitHub に通信しないよう、`update-check` 以外では `lib/support.js` の `quiet` で `version.json` の取得を今の版を返すモックにし、初回の案内だけを画面から除きます。`update-check` は route で応答を差し替えます。`fixtures/` は、履歴にない最初の版が localStorage に保存した内容です。
 
 版番号とコミット番号は `index.html` から読むため、公開のたびに直す必要はありません。公開した版を更新元に加えるときは、`lib/support.js` の `OLD_COMMITS` にコミットを足し、使う確認(`update-from-old` は `run.js` の `VARIANTS`)に版を加えます。

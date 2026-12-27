@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, '..', '..');
 const FILE = path.resolve(process.env.TODO_FILE || path.join(ROOT, 'index.html'));   // 確認する対象
 const HTTP = process.argv.includes('--http');
-const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b', '1.3.0': '8bee2bafe34907b972613fa8e414d60b76b5af36' };
+const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b', '1.3.0': '8bee2bafe34907b972613fa8e414d60b76b5af36', '1.4.0': '8310487cc25446ee54dc3dc8c691340198c013dc' };
 // 直すまで失敗すると分かっている確認。実際の値まで同じときだけ、既知の失敗として数える。flaky はときどきだけ失敗するもので、成功しても「直っています」と表示しない
 const KNOWN = [
   { from: '1.0', name: '[同じ ID の両方を 1.0 で削除] 両方とも復活しない: localStorage が削除前', got: '[["T-1","T-2"],["カテゴリ"]]', issue: 9 },
@@ -38,6 +38,22 @@ if (!fs.existsSync(FILE)) stop(`確認する対象がありません: ${FILE}`);
 const SOURCE = fs.readFileSync(FILE, 'utf8');
 const VERSION = /const APP_VERSION = '([^']+)';/.exec(SOURCE)?.[1] ?? stop(`APP_VERSION が見つかりません: ${FILE}`);
 
+// 新しい版の確認(#47)。ほかの確認では、通信せずに今の版を返すモックにし、初回の案内だけを画面から除く。update-check は quiet を使わない
+const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
+const UPDATE_INFO = '新しい版があるかを、1日1回 GitHub に確かめます。そのとき IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。止めるには、下の「更新の確認」のチェックを外してください。';
+async function quiet(context) {
+  await context.addInitScript(([url, version, info]) => {
+    const real = window.fetch;
+    window.fetch = function (input, ...rest) { return String(input?.url ?? input) === url ? Promise.resolve(new Response(JSON.stringify({ version }))) : real.call(this, input, ...rest); };
+    document.addEventListener('DOMContentLoaded', () => {
+      const box = document.getElementById('notices');
+      const drop = () => { for (const n of [...box.children]) if (n.firstElementChild?.textContent === info) n.remove(); };
+      if (box) { drop(); new MutationObserver(drop).observe(box, { childList: true }); }
+    });
+  }, [UPDATE_URL, VERSION, UPDATE_INFO]);
+  return context;
+}
+
 const tempDir = (name) => fs.mkdtempSync(path.join(TMP, `${name}-`));
 const shot = (name) => path.join(TMP, name);
 
@@ -60,7 +76,7 @@ function oldVersion(version) {
 }
 
 const closers = [];
-async function launch(options) {
+async function launch(options, { real } = {}) {
   let browser;
   try { browser = await playwright.chromium.launch(options); } catch (e) {
     // channel を指定した呼び出しは、起動できない場合も呼び出し側で続ける
@@ -68,6 +84,9 @@ async function launch(options) {
     stop(`Chromium が見つかりません。tests フォルダーで npx playwright install chromium を実行してください。\n  ${e.message.split('\n')[0]}`);
   }
   closers.push(() => browser.close());
+  if (real) return browser;
+  const make = browser.newContext.bind(browser);
+  browser.newContext = async (...a) => quiet(await make(...a));
   return browser;
 }
 
@@ -149,4 +168,6 @@ async function main(body) {
   process.exitCode = result.crashed ? 2 : result.failed.length ? 1 : 0;
 }
 
-module.exports = { FILE, HTTP, SOURCE, VERSION, TMP, chromium: playwright.chromium, launch, serve, fileUrl, appUrl, dirUrl, tempDir, shot, oldVersion, setFrom, ok, eq, main, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit };
+const chromium = { launchPersistentContext: async (...a) => quiet(await playwright.chromium.launchPersistentContext(...a)) };
+
+module.exports = { FILE, HTTP, SOURCE, VERSION, TMP, UPDATE_URL, UPDATE_INFO, chromium, launch, serve, fileUrl, appUrl, dirUrl, tempDir, shot, oldVersion, setFrom, ok, eq, main, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit };
