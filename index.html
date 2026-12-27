@@ -70,7 +70,13 @@ body {
   font: 16px/1.6 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
 }
 .page { max-width: 760px; margin: 0 auto; padding: 20px 16px calc(40px + var(--dock-height, 0px)); }
-header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+/* 件数を押すとその条件で絞り込む。押している状態は塗りと太字で示す */
+.counts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
+.count-item, .counts .sep { white-space: pre; }
+.counts button { min-height: 32px; padding: 2px 8px; font-size: .875rem; border-color: var(--line); }
+.counts .alert { color: var(--danger); font-weight: 700; }
+.counts [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 h1 { font-size: 1.375rem; line-height: 1.3; margin: 0; }
 h2 { font-size: 1rem; margin: 0; }
 p { margin: 0; }
@@ -136,7 +142,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 
 .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 20px 0 16px; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.segments { display: flex; border: 1px solid var(--control); border-radius: 4px; background: var(--surface); }
+.segments { display: flex; border: 1px solid var(--control); border-radius: 4px; background: var(--surface); isolation: isolate; }
 .segments label { flex: 1; position: relative; cursor: pointer; }
 .segments label + label { border-left: 1px solid var(--control); }
 .segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -239,8 +245,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   .status { min-height: 30px; margin-top: -2px; align-self: start; }
   .actions { align-self: start; }
 }
+/* 狭い画面では6つが1行に収まらないため、3つずつ2行にする。区切り線は隙間から見える背景で描く */
+@media (max-width: 699px) {
+  .segments { flex-wrap: wrap; gap: 1px; background: var(--control); }
+  .segments label { flex: 1 1 30%; background: var(--surface); }
+  .segments label + label { border-left: 0; }
+  .segments label:focus-within { z-index: 1; }
+}
 @media (max-width: 599px) {
-  .segments label { flex: 1 1 auto; }
   .segments span { padding: 9px 4px; font-size: .9375rem; }
 }
 </style>
@@ -249,7 +261,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <div class="page">
   <header>
     <h1>TODO</h1>
-    <p id="count"></p>
+    <!-- 件数の文字列が余計な空白を含まないよう、要素の間に改行を入れない。区切りは前のボタンとまとめ、行頭に残さない -->
+    <div id="count" class="counts" role="group" hidden aria-label="件数(押すと絞り込み)"><span class="count-item"><button type="button" data-filter="open"></button><span class="sep" aria-hidden="true"> ・ </span></span><span class="count-item"><button type="button" data-filter="done"></button><span class="sep" aria-hidden="true"> ・ </span></span><button type="button" data-filter="overdue"></button></div>
   </header>
 
   <noscript><p>このページを使うには JavaScript を有効にしてください。</p></noscript>
@@ -291,6 +304,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
           <label><input type="radio" name="filter" value="status-open"><span>Open</span></label>
           <label><input type="radio" name="filter" value="inprogress"><span>In-Progress</span></label>
           <label><input type="radio" name="filter" value="done"><span>Closed</span></label>
+          <label><input type="radio" name="filter" value="overdue"><span>期限切れ</span></label>
         </div>
       </fieldset>
       <label class="field"><span>検索(タイトルとメモ)</span>
@@ -379,7 +393,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // カテゴリの色。保存するのは ID だけで、実際の色は CSS の [data-color] で決める
   const COLORS = { blue: '青', green: '緑', purple: '紫', brown: '茶', sky: '水色', pink: 'ピンク', olive: '黄緑', teal: '青緑', gray: '灰' };
   const DEFAULT_COLOR = 'gray';
-  const FILTERS = ['all', 'open', 'status-open', 'inprogress', 'done']; // open は「未完了」(open と inprogress)
+  // open は「未完了」(open と inprogress)。overdue は旧版では知らない値のため、旧版は「すべて」として扱う
+  const FILTERS = ['all', 'open', 'status-open', 'inprogress', 'done', 'overdue'];
   const STATUSES = ['open', 'inprogress', 'close']; // ボタンで切り替わる順
   const STATUS_LABELS = { open: 'Open', inprogress: 'In-Progress', close: 'Closed' }; // 画面に出す表記。保存する値は STATUSES のまま
   const STATUS_PREFIX = 'status:';
@@ -415,6 +430,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       String(d.getDate()).padStart(2, '0'),
     ].join('-');
   }
+
+  const isOverdue = (t, today) => !t.done && !!t.due && t.due < today;
 
   // 夏時間の切り替えで日付がずれないよう、正午で計算する
   function tomorrow() {
@@ -1455,11 +1472,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   function visibleTodos() {
     const words = normalize($('search').value).split(/\s+/).filter(Boolean);
+    const today = dateString(new Date());
     const matches = (t) => {
       if (settings.filter === 'open' && t.done) return false;
       if (settings.filter === 'done' && !t.done) return false;
       if (settings.filter === 'status-open' && t.status !== 'open') return false;
       if (settings.filter === 'inprogress' && t.status !== 'inprogress') return false;
+      if (settings.filter === 'overdue' && !isOverdue(t, today)) return false;
       if (settings.category === 'none' && t.categories.length) return false;
       if (settings.category.startsWith('id:') && !t.categories.includes(settings.category.slice(3))) return false;
       const text = normalize(`${t.title}\n${t.memo}`);
@@ -1717,7 +1736,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     setLinkedText(row.title, t.title);
     row.priority.textContent = `優先度: ${PRIORITIES[t.priority]}`;
     row.priority.className = t.priority === 'high' && !t.done ? 'high' : '';
-    const overdue = !t.done && t.due && t.due < today;
+    const overdue = isOverdue(t, today);
     const dueToday = !t.done && t.due === today;
     row.due.hidden = !t.due;
     row.due.className = overdue ? 'overdue' : dueToday ? 'today' : '';
@@ -1778,7 +1797,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
     const openCount = todos.filter((t) => !t.done).length;
     const doneCount = todos.length - openCount;
-    $('count').textContent = `未完了 ${openCount}件 ・ 完了 ${doneCount}件`;
+    const overdueCount = todos.filter((t) => isOverdue(t, today)).length;
+    const labels = { open: `未完了 ${openCount}件`, done: `完了 ${doneCount}件`, overdue: `期限切れ ${overdueCount}件` };
+    for (const button of $('count').querySelectorAll('button')) {
+      button.textContent = labels[button.dataset.filter];
+      button.setAttribute('aria-pressed', settings.filter === button.dataset.filter);
+    }
+    $('count').querySelector('[data-filter="overdue"]').classList.toggle('alert', overdueCount > 0);
     $('clear-done').textContent = `完了済みを一括削除(${doneCount}件)`;
     $('clear-done').disabled = doneCount === 0;
     list.hidden = items.length === 0;
@@ -2426,12 +2451,18 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // ---- 絞り込み、並び順、その他のイベント ----
 
+  const setFilter = (value) => {
+    settings.filter = value;
+    document.querySelector(`input[name="filter"][value="${value}"]`).checked = true;
+    saveSettings();
+    render();
+  };
   for (const radio of document.querySelectorAll('input[name="filter"]')) {
-    radio.addEventListener('change', () => {
-      settings.filter = radio.value;
-      saveSettings();
-      render();
-    });
+    radio.addEventListener('change', () => setFilter(radio.value));
+  }
+  // 絞り込み中の件数をもう一度押すと「すべて」に戻す
+  for (const button of $('count').querySelectorAll('button')) {
+    button.addEventListener('click', () => setFilter(settings.filter === button.dataset.filter ? 'all' : button.dataset.filter));
   }
   $('sort').addEventListener('change', (e) => {
     settings.sort = e.target.value;
@@ -2521,6 +2552,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     else if (corrupt) setNotice('load', '保存データの一部または全部が壊れています。退避にも失敗したため、元のデータを残したまま保存を止めています。必要な内容は JSON に書き出してください。');
     $('loading').hidden = true;
     $('main').hidden = false;
+    $('count').hidden = false;
     render();
     restoreDrafts();
     if (doc.cells.get(VERSION_CELL)?.v !== APP_VERSION) {
