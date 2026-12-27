@@ -70,7 +70,11 @@ async function start() {
     // 状態のない 1.1.0 以前の書き出しは、比べやすいよう done から補う
     const isNew = await p.evaluate(() => document.querySelector('input[name=filter][value=status-open]') !== null);
     if (!isNew) v.todos = v.todos.map(({ categories, ...t }) => ({ ...t, status: t.done ? 'close' : 'open', categories }));
-    return { text, todos: byId(v.todos), categories: v.categories };
+    // 更新番号付きの書き出し(1.3.0 より後)は、更新番号などを除き、比べる項目だけをこの順に取り出す
+    const only = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+    const todos = v.todos.map((t) => only(t, ['id', 'title', 'due', 'priority', 'memo', 'done', 'createdAt', 'status', 'categories']));
+    const categories = v.categories?.map((c) => only(c, ['id', 'name', 'color']));
+    return { text, todos: byId(todos), categories };
   };
   const titles = async (p) => (await p.locator('#list .title').allTextContents()).sort();
   const row = (p, t) => p.locator('#list > li').filter({ has: p.locator('.title', { hasText: new RegExp(`^${t}$`) }) });
