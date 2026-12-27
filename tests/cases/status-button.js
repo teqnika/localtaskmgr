@@ -87,7 +87,7 @@ main(async () => {
     for (let i = 0; i < n; i++) { await p.mouse.click(x, y, { button }); await p.waitForTimeout(30); }
     const want = ['open', 'inprogress', 'close'][(button === 'left' ? n : 2 * n) % 3]; const seen = [await st(p, 'C'), await st(p, 'B'), await st(p, 'A'), await order(p), await p.textContent('#count'), await row(p, 'C').evaluate((e) => getComputedStyle(e.querySelector('.title')).textDecorationLine)];
     await p.mouse.move(x + 4, y + 4); const stay = await order(p); await p.mouse.move(x + 300, y + 200); const left = await order(p);
-    eq(`マウス ${button} ${n}回: 同じ TODO だけが変わり、見た目は即時、離れたら並べ替える`, [seen, stay, left], [[want, 'open', 'open', 'CBA', `未完了 ${want === 'close' ? 2 : 3}件 ・ 完了 ${want === 'close' ? 1 : 0}件`, want === 'close' ? 'line-through' : 'none'], 'CBA', want === 'close' ? 'BAC' : 'CBA']);
+    eq(`マウス ${button} ${n}回: 同じ TODO だけが変わり、見た目は即時、離れたら並べ替える`, [seen, stay, left], [[want, 'open', 'open', 'CBA', `未完了 ${want === 'close' ? 2 : 3}件 ・ 完了 ${want === 'close' ? 1 : 0}件 ・ 期限切れ 0件`, want === 'close' ? 'line-through' : 'none'], 'CBA', want === 'close' ? 'BAC' : 'CBA']);
   });
   await run('トリプルクリック', async (c) => { const p = await open(c); await load(p, three); const [x, y] = await at(p, 'C'); await p.mouse.click(x, y, { clickCount: 3 }); eq('間を置かない3連続クリックでも、他の TODO は変わらない', await all(p), 'C:open B:open A:open'); });
   for (const [filter, status, clicks, left] of [['Open', 'open', 1, 'BA'], ['未完了', 'open', 2, 'BA'], ['In-Progress', 'inprogress', 2, 'BA'], ['Closed', 'close', 1, 'BA'], ['Open', 'open', 3, 'CBA']]) await run(`絞り込み ${filter}`, async (c) => {
@@ -129,16 +129,24 @@ main(async () => {
       return x.map((n) => { const s = getComputedStyle(n), r = n.getBoundingClientRect(), [a, b] = [s.color, s.backgroundColor].map(lum).sort((m, k) => k - m); const t = n.closest('.view').querySelector('.title').getBoundingClientRect(); return { w: r.width, h: r.height, fit: n.scrollWidth <= n.clientWidth, contrast: (a + 0.05) / (b + 0.05), mark: getComputedStyle(n.firstChild).background, apart: t.left >= r.right || t.bottom <= r.top, strike: getComputedStyle(n.closest('.view').querySelector('.title')).textDecorationLine, label: n.getAttribute('aria-label'), title: n.title, text: n.innerText, status: n.dataset.status }; }); });
     ok(`${tag} 幅が同じで 24px 以上、文字が収まり、タイトルに重ならず、4.5:1 以上`, new Set(look.map((l) => l.w)).size === 1 && look.every((l) => l.w >= 24 && l.h >= 24 && l.fit && l.apart && l.contrast >= 4.5), JSON.stringify(look));
     ok(`${tag} 印の形が3つとも違い、取り消し線は close だけ、読み上げと案内がある`, new Set(look.map((l) => l.mark)).size === 3 && look.map((l) => l.strike).join() === 'none,none,line-through' && look.map((l) => l.label).join() === '状態 Open: a,状態 In-Progress: b,状態 Closed: c' && look.map((l) => `${l.text}:${l.status}`).join() === 'Open:open,In-Progress:inprogress,Closed:close' && look.every((l) => /右クリック/.test(l.title)), JSON.stringify(look));
-    ok(`${tag} 件数(未完了と完了)が1行に収まり、はみ出さない`, await p.evaluate(() => { const e = document.querySelector('#count'), r = document.createRange(); r.selectNodeContents(e); return e.textContent === '未完了 2件 ・ 完了 1件' && new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size === 1 && e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth; }));
+    ok(`${tag} 件数(未完了・完了・期限切れ)が1行に収まり、はみ出さない`, await p.evaluate(() => { const e = document.querySelector('#count'), r = document.createRange(); r.selectNodeContents(e); return e.textContent === '未完了 2件 ・ 完了 1件 ・ 期限切れ 0件' && ((c) => Math.max(...c) - Math.min(...c) <= 2)([...r.getClientRects()].map((x) => x.top + x.height / 2)) && e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth; }));
     ok(`${tag} 横にはみ出さず、絞り込みの文字も収まる`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.segments span')].every((s) => s.scrollWidth <= s.clientWidth && s.offsetHeight < 50)));
   }, { viewport: { width, height: 700 }, colorScheme });
+
+  // 幅の広い文字(WCAG 1.4.12 の文字間隔 .12em と、文字を大きくした場合)でも、3つの幅がそろって収まる (#41)
+  for (const [name, css] of [['文字間隔 .12em', '*{letter-spacing:.12em !important}'], ['文字間隔 .12em と 20px', '*{letter-spacing:.12em !important}html{font-size:20px}']]) for (const width of [360, 1000]) await run(`広い文字 ${width}`, async (c) => {
+    const p = await open(c); await load(p, [T('a'), T('b', S('inprogress')), T('c', S('close'))]); await p.addStyleTag({ content: css }); await p.waitForTimeout(100);
+    const look = await p.locator('.status').evaluateAll((x) => x.map((n) => { const r = n.getBoundingClientRect(), t = n.closest('.view').querySelector('.title').getBoundingClientRect(); return { w: r.width, fit: n.scrollWidth <= n.clientWidth, apart: t.left >= r.right || t.bottom <= r.top, inside: r.right <= innerWidth, label: n.getAttribute('aria-label'), text: n.innerText }; }));
+    ok(`${name} ${width}px 状態ボタンの幅が同じで、文字が収まり、タイトルと重ならず、画面内にある`, new Set(look.map((l) => l.w)).size === 1 && look.every((l) => l.fit && l.apart && l.inside), JSON.stringify(look));
+    ok(`${name} ${width}px 横にはみ出さず、読み上げと文字が変わらない`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && look.map((l) => l.label).join() === '状態 Open: a,状態 In-Progress: b,状態 Closed: c' && look.map((l) => l.text).join() === 'Open,In-Progress,Closed', JSON.stringify(look));
+  }, { viewport: { width, height: 700 } });
 
   // ---- 絞り込み・件数・並び・一括削除・元に戻す・下書き ----
   await run('一覧', async (c) => {
     let p = await open(c); await load(p, [T('a', { ...S('close'), due: '2020-01-01' }), T('b', { ...S('inprogress'), due: '2020-01-01' }), T('c'), T('d', S('inprogress'))]);
     eq('close だけが下。open と inprogress は分けない', await all(p), 'b:inprogress c:open d:inprogress a:close');
-    eq('未完了の件数と期限切れ', [await p.textContent('#count'), await p.locator('.overdue').count(), await row(p, 'b').locator('.overdue').count()], ['未完了 3件 ・ 完了 1件', 1, 1]);
-    eq('絞り込みの項目', await p.locator('.segments span').allTextContents(), ['すべて', '未完了', 'Open', 'In-Progress', 'Closed']); const got = [];
+    eq('未完了の件数と期限切れ', [await p.textContent('#count'), await p.locator('.overdue').count(), await row(p, 'b').locator('.overdue').count()], ['未完了 3件 ・ 完了 1件 ・ 期限切れ 1件', 1, 1]);
+    eq('絞り込みの項目', await p.locator('.segments span').allTextContents(), ['すべて', '未完了', 'Open', 'In-Progress', 'Closed', '期限切れ']); const got = [];
     for (const n of ['すべて', '未完了', 'Open', 'In-Progress', 'Closed']) { await p.getByRole('radio', { name: n, exact: true }).check({ force: true }); got.push((await p.locator('.title').allTextContents()).join('')); }
     eq('絞り込みの結果', got, ['bcda', 'bcd', 'c', 'bd', 'a']);
     await p.getByRole('radio', { name: 'In-Progress', exact: true }).check({ force: true }); await wait(p); await shut(p); p = await open(c);
@@ -153,9 +161,9 @@ main(async () => {
   // ---- 件数(#27)、保存する状態の値(#28)、空白だけのメモ(#24) ----
   await run('件数とメモ', async (c) => {
     const p = await open(c); const saved = () => p.evaluate(() => Object.fromEntries(JSON.parse(localStorage.getItem('local-todo:data')).todos.map((t) => [t.id, [t.done, t.memo]])));
-    eq('TODO がないときも 0件と表示', [await p.textContent('#count'), await p.textContent('#clear-done')], ['未完了 0件 ・ 完了 0件', '完了済みを一括削除(0件)']);
-    await load(p, [T('a'), T('b', S('inprogress'))]); eq('完了がなくても「完了 0件」と表示', await p.textContent('#count'), '未完了 2件 ・ 完了 0件');
-    await load(p, [T('a', S('close')), T('b', S('close'))]); eq('完了だけのとき', [await p.textContent('#count'), await p.textContent('#clear-done')], ['未完了 0件 ・ 完了 2件', '完了済みを一括削除(2件)']);
+    eq('TODO がないときも 0件と表示', [await p.textContent('#count'), await p.textContent('#clear-done')], ['未完了 0件 ・ 完了 0件 ・ 期限切れ 0件', '完了済みを一括削除(0件)']);
+    await load(p, [T('a'), T('b', S('inprogress'))]); eq('完了がなくても「完了 0件」と表示', await p.textContent('#count'), '未完了 2件 ・ 完了 0件 ・ 期限切れ 0件');
+    await load(p, [T('a', S('close')), T('b', S('close'))]); eq('完了だけのとき', [await p.textContent('#count'), await p.textContent('#clear-done')], ['未完了 0件 ・ 完了 2件 ・ 期限切れ 0件', '完了済みを一括削除(2件)']);
     await load(p, [T('a'), T('b', S('inprogress')), T('c', S('close'))]); await wait(p);
     // 保存データでは、inprogress は cells の status:<ID>、close は done で表す。画面の表記は保存しない
     const raw = await p.evaluate(() => localStorage.getItem('local-todo:data')), doc = JSON.parse(raw), done = Object.fromEntries(doc.todos.map((t) => [t.id, t.done]));
