@@ -6,17 +6,32 @@ const CASES = fs.readdirSync(path.join(__dirname, 'cases')).filter((f) => f.ends
 const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], ['--from', '1.2.0'], ['--from', '1.2.1'], ['--from', '1.3.0']] };   // 引数を変えて複数回実行するもの
 const TIME_LIMIT = 20 * 60 * 1000;
 
-const USAGE = `使い方: node run.js [名前 ...] [--http] [--jobs 数] [--verbose] [--list]\n名前: ${CASES.join(' ')}`;
-const options = { http: false, verbose: false, jobs: 1 };
+const USAGE = `使い方: node run.js [名前 ...] [--http] [--jobs 数] [--verbose] [--list] [--shard 番号/組数]\n名前: ${CASES.join(' ')}`;
+const options = { http: false, verbose: false, jobs: 1, list: false, shard: null };
 const names = [];
 const argv = process.argv.slice(2);
 while (argv.length) {
   const arg = argv.shift();
   if (arg === '--http' || arg === '--verbose') options[arg.slice(2)] = true;
   else if (arg === '--jobs' && /^[1-9]\d*$/.test(argv[0] ?? '')) options.jobs = Number(argv.shift());
-  else if (arg === '--list' || arg === '--help') { console.log(arg === '--list' ? CASES.join('\n') : USAGE); process.exit(0); }
+  else if (arg === '--shard' && /^[1-9]\d*\/[1-9]\d*$/.test(argv[0] ?? '') && Number(argv[0].split('/')[0]) <= Number(argv[0].split('/')[1])) options.shard = argv.shift().split('/').map(Number);
+  else if (arg === '--list') options.list = true;
+  else if (arg === '--help') { console.log(USAGE); process.exit(0); }
   else if (CASES.includes(arg)) names.push(arg);
   else { console.error(`分からない指定です: ${arg}\n${USAGE}`); process.exit(2); }
+}
+
+let queue = (names.length ? [...new Set(names)] : CASES).flatMap((name) => (VARIANTS[name] ?? [[]]).map((args) => ({ name, args })));
+if (options.shard) {
+  // 重い VARIANTS を先に並べ、順に配って各組に散らす
+  const [index, count] = options.shard;
+  queue = [...queue.filter((c) => VARIANTS[c.name]), ...queue.filter((c) => !VARIANTS[c.name])].filter((_, i) => i % count === index - 1);
+  // 実行0本の組が成功扱いになると、CI でテストの漏れに気づけない
+  if (!queue.length) { console.error(`--shard ${index}/${count} に入るテストがありません。`); process.exit(2); }
+}
+if (options.list) {
+  console.log(options.shard ? queue.map(({ name, args }) => [name, ...args].join(' ')).join('\n') : CASES.join('\n'));
+  process.exit(0);
 }
 
 const { ONLY, ...childEnv } = process.env;   // 節を絞る ONLY の消し忘れで、一部だけの実行を全件の成功と見せない
@@ -87,7 +102,6 @@ function runCase({ name, args }, index) {
 }
 
 (async () => {
-  const queue = (names.length ? [...new Set(names)] : CASES).flatMap((name) => (VARIANTS[name] ?? [[]]).map((args) => ({ name, args })));
   const total = queue.length;
   const results = [];
   let next = 0;

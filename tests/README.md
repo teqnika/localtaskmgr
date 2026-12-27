@@ -26,6 +26,7 @@ npx playwright install chromium
 | 同時に3本ずつ | `node run.js --jobs 3` |
 | 成功した項目も表示 | `node run.js --verbose` |
 | 名前の一覧 | `node run.js --list` |
+| 4組に分けた1組目だけ | `node run.js --shard 1/4`(`--list` を付けると、その組の一覧を表示) |
 
 別のファイルを確認するときは、環境変数 `TODO_FILE` に指定します。
 
@@ -43,10 +44,13 @@ ONLY=JSON node cases/features-and-old-tabs.js
 
 画像と一時ファイルは OS の一時フォルダーに作り、終了時に消します。
 
+Pull Request と `main` へのプッシュでは、GitHub Actions(`.github/workflows/test.yml`)が Linux の Chromium で、全件を4組に分けて同時に実行します(各組で `node run.js --jobs 3 --shard 番号/4`)。組は、`update-from-old` のように複数回実行するものを先に、残りを名前の順に、1組目から順に配って作ります。
+
 ## 結果
 
 - 終了コードは、すべて成功なら 0、失敗や途中で止まったものがあれば 1、使い方や環境に問題があれば 2 です。
 - 直していないと分かっている失敗は「既知の失敗」として分けて数え、終了コードに含めません。対象は `lib/support.js` の `KNOWN` に、Issue の番号と一緒に書きます。成功するようになると、その旨を表示します。
+- ときどきだけ失敗するものは、`KNOWN` の項目に `flaky: true` を付けます。成功しても「直っています」とは表示しません。
 
 ## 内容
 
