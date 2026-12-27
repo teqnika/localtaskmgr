@@ -702,7 +702,9 @@ main(async () => {
   // ---- 版の更新時の書き出し ----
   const readDl = async (d) => JSON.parse(fs.readFileSync(await d.path(), 'utf8'));
   // 1.2.0 から書き出しに増えた status は、done と合っていることを確かめてから除いて比べる
-  const base = (d) => [d.categories, d.todos.map(({ status, ...t }) => (status === undefined || status === (t.done ? 'close' : 'open') ? t : { ...t, status }))];
+  // 更新番号付きの書き出し(1.3.0 より後)に増えた更新番号などは除き、比べる項目だけを取り出す
+  const only = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+  const base = (d) => [d.categories?.map((c) => only(c, ['id', 'name', 'color'])), d.todos.map(({ status, ...t }) => only(status === undefined || status === (t.done ? 'close' : 'open') ? t : { ...t, status }, ['id', 'title', 'due', 'priority', 'memo', 'done', 'createdAt', 'status', 'categories']))];
   const same = (a, b) => JSON.stringify(base(a)) === JSON.stringify(base(b));
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   if (fs.readFileSync(PUBLISHED_FILE, 'utf8').includes('APP_VERSION')) throw new Error('旧版が 1.0 ではない');

@@ -12,7 +12,9 @@ main(async () => {
   // 公開前の最初の版(カテゴリなし)が保存した localStorage の内容
   const FIRST = require('../fixtures/first-version-storage.json');
   const saved = async (c) => { const r = []; c.on('page', (p) => p.on('download', async (d) => { const e = { name: d.suggestedFilename(), page: p }; r.push(e); e.text = await d.path().then((f) => fs.readFileSync(f, 'utf8')).catch(() => ''); })); return r; };
-  const body = (text) => { const v = JSON.parse(text); return [byId(v.todos), v.categories]; };
+  // 更新番号付きの書き出し(1.3.0 より後)に増えた更新番号などは除き、比べる項目だけを取り出す
+  const only = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+  const body = (text) => { const v = JSON.parse(text); return [byId(v.todos.map((t) => only(t, ['id', 'title', 'due', 'priority', 'memo', 'done', 'createdAt', 'status', 'categories']))), v.categories.map((c) => only(c, ['id', 'name', 'color']))]; };
   const state = async (p) => { const d = await dump(p); return [d.todos, d.categories]; };
   const form = (p, t) => p.locator(`#list > li form[aria-label="編集: ${t}"]`), cform = (p, n) => p.locator(`#category-list form[aria-label="カテゴリを編集: ${n}"]`);
   const picked = (f) => f.locator('label.option:has(input:checked)').allTextContents();
@@ -75,7 +77,7 @@ main(async () => {
       eq('通知・ファイル名', [/更新前のデータ/.test(said), new RegExp(`^todo-backup-before-update-${VERSION.replaceAll('.', '\\.')}-\\d{4}-\\d\\d-\\d\\d-\\d{6}\\.json$`).test(got[0]?.name), await p.locator('.notice.info').count()], [true, true, 1]);
       await btn(row(p, 'X'), '削除').click(); await add(p, '更新後'); await delCat(p, 'K'); await upButton(p).click(); await settle(p); eq('変更後の再書き出しも更新前の内容', [got.length, body(got[1].text), body(got[0].text)], [2, before, before]);
       const c2 = await ctx(); const q = await open(c2); await importText(q, got[1].text); await reload(q); eq('その JSON から別環境で復元', await state(q), before);
-      await importText(p, got[0].text); await reload(p); const [t, k] = await state(p); eq('変更後の同じ環境でも戻せる', [t.filter((x) => x.title !== '更新後'), k], before); await settle(p); eq('以後の再読み込みで繰り返さない', got.length, 2); }
+      await importText(p, got[0].text); await reload(p); const [t, k] = await state(p); eq('変更後の同じ環境では、削除したものは戻らない', [t.filter((x) => x.title !== '更新後').map((x) => x.title), k], [['Y'], []]); await settle(p); eq('以後の再読み込みで繰り返さない', got.length, 2); }
     { let bad = []; for (let i = 0; i < 12; i++) { const c = await ctx(), got = await saved(c), { before } = await seed10(c); const ps = await Promise.all(Array.from({ length: 4 }, () => open(c))); await settle(ps[0]); for (const p of ps) await reload(p); await settle(ps[0]); if (got.length !== 1 || JSON.stringify(body(got[0].text)) !== JSON.stringify(before)) bad.push(got.length); await c.close(); } eq('4タブ同時起動+再読み込み 12回とも1回だけ', bad, []); }
     { let bad = []; for (let i = 0; i < 8; i++) { const c = await ctx(), got = await saved(c), { ls } = await seed10(c); await idb(c, null); { const q = await c.newPage(); await q.goto(BLANK); await q.evaluate((e) => { localStorage.clear(); for (const [k, v] of Object.entries(e)) localStorage.setItem(k, v); }, ls); await q.close(); } const ps = await Promise.all(Array.from({ length: 4 }, () => open(c, { init: breaker, arg: 'db' }))); await settle(ps[0]); if (got.length !== 1) bad.push(got.length); await c.close(); } console.log('INFO IndexedDB 不可のまま4タブ同時起動、1回でなかった回の書き出し数', JSON.stringify(bad), '/ 8回中'); }
     for (const [down, label] of [['ls', 'IndexedDB だけ使える'], ['db', 'localStorage だけ使える']]) {
