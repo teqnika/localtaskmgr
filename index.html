@@ -391,8 +391,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.5.2';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = 'ddae166';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.5.3';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = 'ace2e1f';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -1625,21 +1625,34 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
 
   // 押している途中に表示が重なってクリックが外れないよう、離してから通知を変える
+  // 状態ボタンは同じ場所で続けて押すため、最後に押してから約1秒は、ポインターがその場所を離れるまで待つ。
+  // 保存できないことの通知が遅れすぎないよう、待ち始めてから2秒を過ぎたら、押していないときにすぐ変える
+  const NOTICE_LIMIT = 2000;
   let pressing = false;
+  let waitLimit = 0;
+  let waitTimer = 0;
   const waiting = [];
   function whenReleased(change) {
-    if (pressing) waiting.push(change);
-    else change();
+    if (!waiting.length) waitLimit = performance.now() + NOTICE_LIMIT;
+    waiting.push(change);
+    showWaiting();
+  }
+  function showWaiting() {
+    clearTimeout(waitTimer);
+    if (pressing || !waiting.length) return;
+    const left = Math.min(waitLimit, aimedUntil()) - performance.now();
+    if (left > 0) waitTimer = setTimeout(showWaiting, left);
+    else for (const change of waiting.splice(0)) change();
   }
   const release = () => {
     pressing = false;
-    for (const change of waiting.splice(0)) change();
+    showWaiting();
   };
   window.addEventListener('pointerdown', () => { pressing = true; }, true);
   window.addEventListener('click', release, true);
   // クリックにならなかった場合。click は pointerup の後に届くので、それを待つ
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => setTimeout(release), true);
-  window.addEventListener('blur', release); // 入力欄の blur は対象にしない
+  window.addEventListener('blur', () => { waitLimit = 0; release(); }); // 入力欄の blur は対象にしない
   // 離したことが届かなかった場合は、ボタンを押していないマウスの動きかキー操作で気付く。長押しの途中で通知が重ならないよう、時間では区切らない
   window.addEventListener('pointermove', (e) => { if (pressing && e.pointerType === 'mouse' && e.buttons === 0) release(); }, true);
   window.addEventListener('keydown', (e) => { if (pressing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) release(); }, true);
@@ -1739,9 +1752,17 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   const held = new Map();         // 待っている TODO の ID -> 変える前の { status, done }
   let holding = false;            // 待ったまま描き直している
   let holdTimer = 0;
-  let spot = null;                // 最後に状態ボタンを押した場所 { id, rect, until, limit }
+  let spot = null;                // 最後に状態ボタンを押した場所 { id, rect, pressed, until, limit, away }。pressed は最後に押した時刻、away は、その後にほかのものを押した
   let pointer = { type: '', x: 0, y: 0, down: false, fresh: false }; // fresh は、最後の操作がキーボードではない
   const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+
+  // 状態ボタンを同じ場所で続けて押すとみなす時間の終わり
+  const aimedUntil = () => (spot && !spot.away ? spot.pressed + HOLD_TIME : 0);
+
+  function leaveSpot() {
+    spot = null;
+    showWaiting();
+  }
 
   function endHold() {
     if (held.size) render();
@@ -1769,13 +1790,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // マウスが状態ボタンの外にあれば、待つのをやめる
   function checkLeft() {
     if (pointer.type !== 'mouse') return;
-    if (spot && !inside(spot.rect, pointer.x, pointer.y)) spot = null;
+    if (spot && !inside(spot.rect, pointer.x, pointer.y)) leaveSpot();
     const over = [...held.keys()].some((id) => rows.has(id) && inside(rows.get(id).status.node.getBoundingClientRect(), pointer.x, pointer.y));
     if (!over) endHold();
   }
 
   window.addEventListener('pointerdown', (e) => {
     pointer = { type: e.pointerType, x: e.clientX, y: e.clientY, down: true, fresh: true };
+    if (spot && !e.target.closest?.('.status')) spot.away = true;
   }, true);
   for (const type of ['pointerup', 'pointercancel']) {
     window.addEventListener(type, () => {
@@ -1789,17 +1811,17 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     checkLeft();
   }, true);
   window.addEventListener('scroll', checkLeft, { passive: true });
-  window.addEventListener('wheel', () => { spot = null; }, { passive: true });
+  window.addEventListener('wheel', leaveSpot, { passive: true });
   document.documentElement.addEventListener('pointerleave', (e) => {
     if (e.pointerType !== 'mouse') return;
-    spot = null;
+    leaveSpot();
     endHold();
   });
   window.addEventListener('blur', endHold);
   window.addEventListener('keydown', (e) => {
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
     pointer.fresh = false;
-    spot = null;
+    leaveSpot();
   }, true);
 
   function stepByPointer(id, by, e) {
@@ -1812,13 +1834,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (spot && spot.id !== id && now < spot.until && inside(spot.rect, e.clientX, e.clientY)) {
       spot.limit ??= now + HOLD_LIMIT; // 待っている間に、他のタブの変更で行が動いた
       spot.until = Math.min(now + HOLD_TIME, spot.limit);
+      spot.pressed = now;
       say('行が動いたため、状態は変えていません。'); // 折り返すと一覧がずれるため、短くする
       return;
     }
     const touch = pointer.type !== 'mouse';
     const { left, top, right, bottom } = rows.get(id).status.node.getBoundingClientRect();
     const margin = touch ? 12 : 0;
-    spot = { id, rect: { left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin }, until: touch ? now + HOLD_TIME : Infinity };
+    spot = { id, rect: { left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin }, pressed: now, until: touch ? now + HOLD_TIME : Infinity };
     const t = todos.find((x) => x.id === id);
     if (t && !held.has(id)) held.set(id, { status: t.status, done: t.done });
     holding = true;

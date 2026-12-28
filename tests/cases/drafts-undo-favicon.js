@@ -272,7 +272,7 @@ main(async () => {
     await down(p, 'ls db'); await add(p, '変更1'); await saved(p); const first = await warned(p);
     await dismiss(p); await retried(p);
     ok('閉じた後は、再試行だけでは通知を出さない', first === 1 && await warned(p) === 0, String(first));
-    await p.locator('.item', { hasText: '変更1' }).locator('.status').click(); await saved(p); const again = await warned(p); await retried(p);
+    await p.locator('.item', { hasText: '変更1' }).locator('.status').click(); await p.mouse.move(5, 5); await saved(p); const again = await warned(p); await retried(p);
     ok('閉じた後に新しく変更した内容が保存できなければ、また出し、閉じるまで残す', again === 1 && await warned(p) === 1, String(again));
     await dismiss(p); await openEdit(p.locator('[aria-label="編集: 対象"]')); await p.fill('.edit textarea', '途中'); await saved(p);
     ok('下書きの保存の失敗でも、また出す', await warned(p) === 1);
@@ -286,6 +286,56 @@ main(async () => {
     await dismiss(p); await retried(p); const quiet = await warned(p), before = asked.length; await p.reload(); await p.waitForSelector('#main:not([hidden])');
     ok('通知を閉じていても、ページを閉じる前の確認は出す', quiet === 0 && before === 0 && asked.join() === 'beforeunload', JSON.stringify([quiet, before, asked]));
   });
+  // ---- 状態ボタンを続けて押す間の通知 (#58) ----
+  // 画面の下端に状態ボタンがある行を用意し、通知が出た時刻を記録する。時刻は、最初に押してからの ms
+  const lowRow = async (c, which) => {
+    const p = await open(c, breakable); const todos = Array.from({ length: 14 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, due: '', priority: 'mid', memo: '', done: false, status: 'open', createdAt: 100 - i, categories: [] }));
+    await p.setInputFiles('#import-file', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ version: 1, categories: [], todos })) }); await saved(p);
+    const b = p.locator('[data-id=t6] .status'); await b.evaluate((n) => scrollBy(0, n.getBoundingClientRect().bottom - innerHeight + 15)); await p.waitForTimeout(100);
+    await p.evaluate(() => {
+      window.shownAt = null; window.addEventListener('pointerdown', () => { window.firstAt ??= performance.now(); }, true);
+      new MutationObserver(() => { if (window.shownAt === null && (document.querySelector('.notice') || !document.querySelector('#store-notice').hidden)) window.shownAt = Math.round(performance.now() - window.firstAt); }).observe(document.querySelector('#dock'), { childList: true, subtree: true, attributes: true });
+    });
+    await down(p, which); const r = await b.boundingBox(); return { p, b, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  };
+  const shownAt = (p) => p.waitForFunction(() => window.shownAt, null, { timeout: 6000 }).then((h) => h.jsonValue(), () => null);
+  // 通知が、その場所を覆う位置に出ていること(覆わなければ、確認にならない)
+  const covered = (p, x, y) => p.evaluate(([a, b]) => document.elementFromPoint(a, b)?.closest('#dock') !== null, [x, y]);
+  const states = (p) => p.locator('.item').evaluateAll((l) => l.filter((n) => n.querySelector('.status').dataset.status !== 'open').map((n) => `${n.dataset.id}:${n.querySelector('.status').dataset.status}`).join());
+  const wide = { viewport: { width: 1000, height: 700 } }, phone = { hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } };
+  for (const [name, o, press, want] of [
+    ['左クリック', wide, (p, x, y) => p.mouse.click(x, y), 't6:close'],
+    ['右クリック', wide, (p, x, y) => p.mouse.click(x, y, { button: 'right' }), 't6:inprogress'],
+    ['タップ', phone, (p, x, y) => p.touchscreen.tap(x, y), 't6:close'],
+  ]) for (const [which, broken] of [['ls', '片方'], ['ls db', '両方']]) for (const gap of [0, 100, 400]) {
+    await run(`続けて${name}・${broken}・${gap}ms`, o, async (c) => {
+      const { p, x, y } = await lowRow(c, which); await press(p, x, y); await p.waitForTimeout(gap); await press(p, x, y);
+      const got = await states(p), at = await shownAt(p), over = await covered(p, x, y);
+      ok(`${broken}に保存できないとき、${gap}ms 間隔の2回目の${name}も効き、通知は約2秒以内に出る`, got === want && at !== null && at < 2700 && over, JSON.stringify([got, at, over]));
+    });
+  }
+  for (const [name, o, press] of [['クリック', wide, (p, x, y) => p.mouse.click(x, y)], ['タップ', phone, (p, x, y) => p.touchscreen.tap(x, y)]]) await run(`1回だけ${name}`, o, async (c) => {
+    const { p, x, y } = await lowRow(c, 'ls db'); await press(p, x, y); const at = await shownAt(p);
+    ok(`1回だけの${name}なら、ポインターを動かさなくても約1秒で通知を出す`, at >= 900 && at < 1700, String(at));
+  });
+  await run('押し続ける', wide, async (c) => {
+    const { p, x, y } = await lowRow(c, 'ls db'); for (let i = 0; i < 12; i++) { await p.mouse.click(x, y); await p.waitForTimeout(250); }
+    const at = await shownAt(p); ok('押し続けても、保存失敗の通知は約2秒以内に出る', at !== null && at < 2700 && await warned(p) === 1, String(at));
+  });
+  await run('待つのをやめる', wide, async (c) => {
+    for (const [name, leave] of [['マウスをボタンの外へ動かす', (p, x, y) => p.mouse.move(x + 300, y - 200)], ['キーを押す', (p) => p.keyboard.press('Tab')], ['ウィンドウを切り替える', (p) => p.evaluate(() => { window.dispatchEvent(new Event('blur')); })]]) {
+      const { p, x, y } = await lowRow(c, 'ls db'); await p.mouse.click(x, y); await p.waitForTimeout(300); const early = await p.evaluate(() => window.shownAt); await leave(p, x, y); await p.waitForTimeout(100);
+      ok(`${name}と、待っていた通知をすぐ出す`, early === null && await warned(p) === 1, String(early)); await p.close();
+    }
+    const { p, b } = await lowRow(c, 'ls db'); await b.focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+    ok('キーボードで状態を変えたときは、通知を待たせない', await states(p) === 't6:inprogress' && await warned(p) === 1);
+  });
+  for (const [name, o, press] of [['クリック', wide, (l) => l.click()], ['タップ', phone, (l) => l.tap()]]) await run(`通知を閉じる・${name}`, o, async (c) => {
+    const { p } = await lowRow(c, 'ls db'); await add(p, '変更'); await saved(p); const before = await warned(p); const top = p.locator('[data-id=t0] .status'); await top.evaluate((n) => n.scrollIntoView({ block: 'start' })); await press(top);
+    await press(p.locator('.notice', { hasText: '変更を保存できませんでした' }).getByRole('button', { name: '閉じる' })); await p.waitForTimeout(100);
+    ok(`状態ボタンの直後に通知の「閉じる」を${name}しても、すぐ閉じる`, before === 1 && await warned(p) === 0 && await states(p) === 't0:inprogress');
+  });
+
   const advice = '開き直すと TODO が表示されないことがあるため、JSON に書き出してください。';
   for (const [which, name, want] of [['db', 'IndexedDB', `ブラウザの保存先のうち1つ(IndexedDB)を使えないため、もう片方だけに保存しています。${advice}`], ['ls', 'localStorage', 'ブラウザの保存先のうち控え(localStorage)を使えないため、もう片方だけに保存しています。']]) {
     for (const colorScheme of ['light', 'dark']) await run(`${name} だけ使えない・${colorScheme}`, { viewport: { width: 360, height: 640 }, colorScheme }, async (c) => {
