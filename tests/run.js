@@ -7,7 +7,7 @@ const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], [
 const TIME_LIMIT = 20 * 60 * 1000;
 
 const USAGE = `使い方: node run.js [名前 ...] [--http] [--jobs 数] [--verbose] [--list] [--shard 番号/組数]\n名前: ${CASES.join(' ')}`;
-const options = { http: false, verbose: false, jobs: 1, list: false, shard: null };
+const options = { http: false, verbose: false, jobs: 4, list: false, shard: null };
 const names = [];
 const argv = process.argv.slice(2);
 while (argv.length) {
