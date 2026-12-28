@@ -1,20 +1,24 @@
 name: テスト
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: ['**']   # すべてのブランチ。タグでは動かさない
+  pull_request:        # fork からの PR 用。fork のブランチへのプッシュは、このリポジトリでは動かない
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # push と pull_request は互いに取り消さない。main は実行ごとに別の組にして、待機中のものも取り消さない
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    name: テスト (${{ matrix.shard }}/4)
+    # 同じリポジトリの PR は push で動くので、二重に動かさない
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # 飛ばした job のチェックは成功扱いになる。必須チェック「テスト (1/4)」などを素通りさせないよう、飛ばすときは別の名前にする(条件は上の if の逆)
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'PR では省略 (push で実行)' || format('テスト ({0}/4)', matrix.shard) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false   # 1組が失敗しても、ほかの組の結果も見る
