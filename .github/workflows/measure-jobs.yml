@@ -1,0 +1,56 @@
+# Issue #34 の測定用の一時ワークフロー。main には入れない
+name: 測定 (jobs)
+
+on:
+  push:
+    branches: [ci/34-measure-jobs]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: 測定 jobs=${{ matrix.jobs }} (${{ matrix.round }}回目)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        jobs: [3, 4, 6, 8]
+        round: [1, 2, 3]
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # 旧版を git show <コミット>:index.html で取り出すため
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install   # package-lock.json がないため npm ci は使えない
+      - run: npx playwright install --with-deps chromium
+      - name: 測定
+        shell: bash
+        env:
+          JOBS: ${{ matrix.jobs }}
+          ROUND: ${{ matrix.round }}
+        run: |
+          cpus=$(nproc)
+          echo "nproc: $cpus"
+          lscpu | grep 'Model name' || true
+          free -h
+
+          log="$RUNNER_TEMP/measure.log"
+          started=$(date +%s)
+          set +e   # 失敗しても MEASURE の行を出す
+          node run.js --jobs ${{ matrix.jobs }} 2>&1 | tee "$log"
+          code=${PIPESTATUS[0]}   # tee ではなく node の終了コード
+          set -e
+          sec=$(( $(date +%s) - started ))
+
+          total=$(grep ' 合計: ' "$log" | tail -n 1 || true)
+          line="MEASURE jobs=$JOBS round=$ROUND exit=$code sec=$sec cpus=$cpus total=\"${total:-なし}\""
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
