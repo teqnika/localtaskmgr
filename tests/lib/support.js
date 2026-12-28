@@ -10,8 +10,6 @@ const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0'
 // 直すまで失敗すると分かっている確認。実際の値まで同じときだけ、既知の失敗として数える。flaky はときどきだけ失敗するもので、成功しても「直っています」と表示しない
 const KNOWN = [
   { from: '1.0', name: '[同じ ID の両方を 1.0 で削除] 両方とも復活しない: localStorage が削除前', got: '[["T-1","T-2"],["カテゴリ"]]', issue: 9 },
-  // ときどきだけ失敗する。t4 の完了(done)だけが失われた値に限る
-  ...['開き直し', 'localStorage 消去後'].map((what) => ({ from: '', name: `[2タブ] 通知なし・localStorage 不可 / 最後に閉じるのはA / ${what}`, got: '[["newA","newB","t1A","t2","t4"],["c1B","c3","catA","catB"],true,[],["c3"],["c1B","c3"],false,"memoB"]', issue: 35, flaky: true })),
 ];
 
 function stop(message) {

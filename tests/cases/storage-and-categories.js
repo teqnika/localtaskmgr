@@ -5,7 +5,7 @@ const { mk, old, pack, byId, start } = require('../lib/harness');
 const KEY = 'local-todo:data', CYCLES = 40;
 
 main(async () => {
-  const { eq, watch, context, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, catState, tagsOf, importText, overflow, notice, breaker, deaf, run, dialogs, finish, openAdd, closeAdd, inAdd, fillAdd, openEdit } = await start();
+  const { eq, BLANK, watch, context, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, catState, tagsOf, importText, overflow, notice, breaker, deaf, slowDb, holdDb, run, dialogs, finish, openAdd, closeAdd, inAdd, fillAdd, openEdit } = await start();
 
   await run('基本操作', async (ctx) => {
     const c = await ctx(); let p = await open(c);
@@ -259,7 +259,7 @@ main(async () => {
     const holdMerge = () => {
       window.__saved = 0; const { put, getAll, get } = IDBObjectStore.prototype;
       IDBObjectStore.prototype.put = function (v, k) { if (String(k).startsWith('tab:')) { const n = JSON.parse(v).clock; this.transaction.addEventListener('complete', () => { window.__saved = n; }); } return put.call(this, v, k); };
-      IDBObjectStore.prototype.getAll = function (...a) { const wait = () => { if (window.__hold) get.call(this, 'doc').onsuccess = wait; }; wait(); return getAll.apply(this, a); };
+      IDBObjectStore.prototype.getAll = function (...a) { const wait = () => { if (window.__hold) get.call(this, 'doc').onsuccess = wait; }; if (this.transaction.db.name === 'local-todo') wait(); return getAll.apply(this, a); };
     };
     const status = (p) => p.locator('#list .status').getAttribute('data-status'), ST = ['open', 'inprogress', 'close'];
     const press = async (p, n) => { await p.locator('#list .status').focus(); for (let i = 0; i < n; i++) await p.keyboard.press('Enter'); };
@@ -273,6 +273,29 @@ main(async () => {
     { const c = await ctx(); await c.addInitScript(breaker, ['ls']); const p = await open(c); await add(p, 'A'); await settle(p); let lost = 0, now = 0;
       for (let i = 0; i < CYCLES; i++) { const n = [2, 4, 5][i % 3]; await press(p, n); await reload(p); const got = ST.indexOf(await status(p)); if (got !== (now + n) % 3) lost++; now = got; }
       eq(`続けて切り替えて直ちに再読み込み ${CYCLES}回の消失`, lost, 0); }
+  });
+
+  // 通知と控えを使えなくし、別のタブの統合や更新確認が IndexedDB を使っている間の変更が残るか(#35、#19)
+  await run('待たされる間の変更', async (ctx) => {
+    const tabs = async (c) => { const p = await c.newPage(); await p.goto(BLANK); const n = await p.evaluate(() => new Promise((done, fail) => { const q = indexedDB.open('local-todo-tabs', 1); q.onerror = fail; q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => { const r = q.result.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = () => { q.result.close(); done(r.result.length); }; }; })); await p.close(); return n; };
+    for (const how of ['閉じる', '再読み込み']) {
+      const c = await ctx(); await c.addInitScript(deaf, true); await c.addInitScript(holdDb, false); const a = await open(c); let b = await open(c); await add(b, '前'); await settle(b);
+      await a.evaluate(() => { window.__hold = true; }); await add(a, 'A'); await a.waitForFunction(() => window.__held);
+      await add(b, 'B'); await setDone(row(b, '前'), true); if (how === '閉じる') { await shut(b); await settle(a); } else await b.reload(); // 閉じた後も統合を続ける
+      await a.evaluate(() => { window.__hold = false; }); if (how === '閉じる') { await settle(a); await shut(a); b = await open(c); } else { await b.waitForSelector('#main:not([hidden])'); }
+      eq(`別のタブの統合の途中で変更してすぐ${how}`, (await dump(b)).todos.map((t) => [t.title, t.done]).sort(), [['A', false], ['B', false], ['前', true]]);
+      await settle(b); eq(`統合した後は、別に書いた内容を残さない: ${how}`, await tabs(c), 0);
+      await btn(row(b, 'B'), '削除').click(); await settle(b); await shut(b); b = await open(c); eq(`その後の削除も復活しない: ${how}`, await titles(b), ['A', '前'].sort());
+    }
+    { const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); await c.addInitScript(deaf, true); await c.addInitScript(slowDb, 4500); await c.addInitScript(holdDb, true); const p = await open(c); await p.waitForFunction(() => window.__held); await add(p, 'X'); await reload(p); eq('更新確認の途中で変更してすぐ再読み込み', await titles(p), ['T-1', 'X']); }
+  });
+
+  await run('遅れて開く IndexedDB', async (ctx) => {
+    for (const ms of [5000, 13500]) {
+      const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); const p = await open(c, { ls: {}, init: slowDb, arg: ms }); const own = ms === 5000 ? ['先に追加'] : []; for (const t of own) await add(p, t); const first = await titles(p); // 変更すると、開くのを待つ時間が延びる
+      const shown = await p.waitForFunction((n) => document.querySelectorAll('#list > li').length === n, own.length + 1, { timeout: 12000 }).then(() => true, () => false);
+      eq(`${ms}ms 後に開くと、操作しなくても表示する`, [first, shown, await titles(p)], [own, true, ['T-1', ...own].sort()]); await settle(p); await shut(p); const q = await open(c, { ls: {} }); eq(`${ms}ms 後に開く前の変更も残る`, await titles(q), ['T-1', ...own].sort());
+    }
   });
 
   finish();

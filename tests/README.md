@@ -67,10 +67,10 @@ Pull Request と `main` へのプッシュでは、GitHub Actions(`.github/workf
 | `rows-and-sort` | 行のカテゴリでの絞り込み、タイトルとカテゴリ名を押して編集、長い URL の短い表示、並び順の初期値と旧版で保存した並び順 |
 | `shortcut-and-delete-button` | n キーと、削除ボタン(アイコン)の大きさ、名前、色 |
 | `status-button` | 状態ボタンの操作、表示、続けて押したときの動き、件数、空白だけのメモ、旧版からの更新 |
-| `storage-and-categories` | カテゴリ、複数のタブ、大量のデータ、保存先の消失と故障、繰り返しの開き直し |
+| `storage-and-categories` | カテゴリ、複数のタブ、大量のデータ、保存先の消失と故障、別のタブの統合や更新確認に待たされる間の変更、遅れて開く IndexedDB、繰り返しの開き直し |
 | `todos-and-categories` | 一覧、編集、カテゴリ、JSON、保存データの統合、表示の全般 |
 | `update-check` | 新しい版の確認(初回の案内、1日1回、オフ、通信先と CSP、失敗や不正な応答、5秒の打ち切り、1KB の上限、オフライン、別のタブと旧版 1.4.0 との同時使用、同時に開いた2つのタブで通信と案内が1回、Locks API がないとき、JSON に入らないこと、360px と 1000px・ライト/ダーク、キーボード操作、`version.json` と `APP_VERSION` の一致) |
-| `update-from-old` | 1.0、1.1.0、1.2.0、1.2.1、1.3.0、1.4.0 からの更新、自動書き出し、通知(版ごとに1回ずつ実行) |
+| `update-from-old` | 1.0、1.1.0、1.2.0、1.2.1、1.3.0、1.4.0 からの更新、自動書き出し(IndexedDB が遅い場合と使えない場合を含む)、通知(版ごとに1回ずつ実行) |
 
 `lib/` は共通の処理です。新しい版の確認は、本物の GitHub に通信しないよう、`update-check` 以外では `lib/support.js` の `quiet` で `version.json` の取得を今の版を返すモックにし、初回の案内だけを画面から除きます。`update-check` は route で応答を差し替えます。`fixtures/` は、履歴にない最初の版が localStorage に保存した内容です。
 
