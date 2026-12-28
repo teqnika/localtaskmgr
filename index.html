@@ -103,8 +103,9 @@ button {
 button:hover:not(:disabled) { border-color: var(--text); }
 button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
 /* 押し間違いを防ぐため、隣の「編集」より小さくし、間隔を空ける */
-button.delete { display: inline-flex; align-items: center; min-height: 28px; margin-left: 8px; padding: 2px 8px; color: var(--muted); border-color: var(--line); }
-button.delete svg { display: block; }
+button.delete, button.split { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 8px; color: var(--muted); border-color: var(--line); }
+button.delete { margin-left: 8px; }
+button.delete svg, button.split svg { display: block; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .field { display: block; min-width: 0; }
 .field > span { display: block; font-size: .875rem; color: var(--muted); }
@@ -128,6 +129,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .add h2 { margin-bottom: 10px; }
 .add .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .add .buttons button { min-width: 96px; }
+/* 長いタイトルでも入力欄が見えるよう、3行までにする */
+.split-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; }
+.split-title + .hint { margin: 4px 0 10px; }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
 .fields .wide { grid-column: 1 / -1; }
 
@@ -300,6 +304,21 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     </form>
     </dialog>
 
+    <dialog id="split-dialog" class="add" aria-labelledby="split-heading">
+    <h2 id="split-heading">TODO を分割</h2>
+    <p id="split-title" class="split-title"></p>
+    <p id="split-hint" class="hint">期限、優先度、カテゴリを引き継いだ TODO を、1行に1件ずつ作ります。元の TODO はそのまま残ります。</p>
+    <form id="split-form" novalidate autocomplete="off">
+      <label class="field"><span>分割後のタイトル(1行に1件、必須)</span>
+        <textarea id="split-lines" rows="5" aria-required="true" aria-describedby="split-hint split-error"></textarea></label>
+      <p id="split-error" class="error" role="alert"></p>
+      <div class="buttons">
+        <button type="button" id="split-cancel">キャンセル</button>
+        <button type="submit" class="primary">分割</button>
+      </div>
+    </form>
+    </dialog>
+
     <section class="tools" aria-label="絞り込みと並び順">
       <fieldset>
         <legend class="sr-only">表示する TODO</legend>
@@ -387,12 +406,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 </div>
 <p id="undo-status" class="sr-only" role="status"></p>
 <template id="trash-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></template>
+<template id="split-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h6l6-6h6M9 12l6 6h6M18 3l3 3-3 3M18 15l3 3-3 3"/></svg></template>
 
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.5.3';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = 'ace2e1f';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.6.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = 'f0216c9';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -407,6 +427,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   const CORRUPT_PREFIX = 'local-todo:corrupt:';
   const ADD_DRAFT_KEY = 'draft:add';
   const EDIT_DRAFT_PREFIX = 'draft:edit:';
+  const SPLIT_DRAFT_PREFIX = 'draft:split:'; // 1.5.3 以前は知らない下書きで、読まずに残す
   const CATEGORY_ADD_DRAFT_KEY = 'draft:category:add';
   const CATEGORY_EDIT_DRAFT_PREFIX = 'draft:category:edit:';
   const DRAFT_DELAY = 300;
@@ -887,7 +908,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     // 対象がなくなった下書きと状態の印は破棄する。戻した TODO は新しい記録になり、印も作り直す
     const orphaned = (key, prefix, records) => key.startsWith(prefix) && !records.has(key.slice(prefix.length));
     const stale = [...doc.cells.keys()].filter((k) =>
-      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories) || orphaned(k, STATUS_PREFIX, doc.todos));
+      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, SPLIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories) || orphaned(k, STATUS_PREFIX, doc.todos));
     if (stale.length) {
       const cells = new Map(doc.cells);
       for (const key of stale) cells.delete(key);
@@ -1892,23 +1913,27 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const tags = el('p', { className: 'tags' });
     const memo = el('p', { className: 'memo' });
     const editButton = el('button', { type: 'button', className: 'reveal', textContent: '編集' });
+    const splitButton = iconButton('split', '分割', 'split-icon');
     const deleteButton = deleteIconButton();
     const view = el('div', { className: 'view' },
       status.node,
       el('div', { className: 'content' }, title, el('div', { className: 'meta' }, priority, due), tags, memo),
-      el('div', { className: 'actions' }, editButton, deleteButton));
+      el('div', { className: 'actions' }, splitButton, editButton, deleteButton)); // 見えない「編集」を挟み、「分割」と「削除」を離す
     const li = el('li', { className: 'item' }, view);
     li.dataset.id = id;
 
     editButton.addEventListener('click', () => startEdit(id));
     title.addEventListener('click', (e) => { if (clickToEdit(e)) startEdit(id); });
+    splitButton.addEventListener('click', () => openSplitDialog(id));
     deleteButton.addEventListener('click', () => removeTodos((t) => t.id === id));
-    return { li, view, status, title, priority, due, tags, memo, editButton, deleteButton, form: null, followTodo: null };
+    return { li, view, status, title, priority, due, tags, memo, splitButton, editButton, deleteButton, form: null, followTodo: null };
   }
 
-  function deleteIconButton() {
-    return el('button', { type: 'button', className: 'delete', title: '削除' }, $('trash-icon').content.firstElementChild.cloneNode(true));
+  function iconButton(className, title, icon) {
+    return el('button', { type: 'button', className, title }, $(icon).content.firstElementChild.cloneNode(true));
   }
+
+  const deleteIconButton = () => iconButton('delete', '削除', 'trash-icon');
 
   // リンクを押したときと、文字を選択したときは編集を始めない
   const clickToEdit = (e) => !e.target.closest('a') && !getSelection().toString();
@@ -2026,6 +2051,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     row.memo.hidden = !t.memo.trim();
     setLinkedText(row.memo, t.memo);
     row.editButton.setAttribute('aria-label', `編集: ${title}`);
+    row.splitButton.setAttribute('aria-label', `分割: ${title}`);
     row.deleteButton.setAttribute('aria-label', `削除: ${title}`);
     row.view.hidden = editing.has(t.id);
   }
@@ -2352,7 +2378,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     $('undo-button').focus();
   }
 
-  // ---- 追加と編集 ----
+  // ---- 追加 ----
 
   // 入力を検証し、問題があれば表示して false を返す
   function checkFields(titleInput, dueInput, errorNode) {
@@ -2446,10 +2472,92 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (!ready || composing || e.isComposing || e.repeat || e.defaultPrevented || !isNewKey(e)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.getModifierState('AltGraph')) return;
     if (e.target.isContentEditable || e.target.matches?.(TYPING)) return;
-    if (addDialog.open) return;
+    if (addDialog.open || splitDialog.open) return;
     e.preventDefault();
     openAddDialog();
   });
+
+  // ---- 分割 ----
+
+  const splitForm = $('split-form');
+  const splitDialog = $('split-dialog');
+  const splitLines = $('split-lines');
+  let splitting = null;           // 分割の入力画面で開いている TODO { original, key }
+
+  function openSplitDialog(id) {
+    const original = todos.find((t) => t.id === id);
+    if (!original || splitDialog.open) return;
+    endSplit();
+    const key = SPLIT_DRAFT_PREFIX + id;
+    const saved = doc.cells.get(key)?.v;
+    const text = isObject(saved) && typeof saved.text === 'string' ? saved.text : '';
+    splitting = { original: { ...original }, key };
+    splitLines.value = text;
+    drafts.set(key, {
+      read: () => (splitLines.value.trim() ? { text: splitLines.value } : null),
+      form: splitForm,
+      dismiss: () => {
+        drafts.delete(key);
+        splitDialog.close();
+      },
+      shown: text ? JSON.stringify(saved) : null,
+      dirty: false,
+      touched: false,
+    });
+    $('split-title').textContent = cutAt(original.title, titleEnd(original.title));
+    $('split-error').textContent = '';
+    splitLines.removeAttribute('aria-invalid');
+    splitDialog.showModal();
+    splitLines.focus();
+  }
+
+  // 閉じた後の始末。入力途中の内容は、その TODO の下書きとして残す
+  function endSplit() {
+    if (!splitting) return;
+    const { original, key } = splitting;
+    splitting = null;
+    flushDrafts();
+    drafts.delete(key);
+    // 別のタブで行が消えたり編集中になったりして、フォーカスが戻らなかった場合
+    const active = document.activeElement;
+    if (active === document.body || splitDialog.contains(active)) focusRow(original.id);
+  }
+
+  splitDialog.addEventListener('close', () => { if (!splitDialog.open) endSplit(); });
+  $('split-cancel').addEventListener('click', () => splitDialog.close());
+  splitForm.addEventListener('input', () => { if (splitting) touchDraft(splitting.key); });
+  splitForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (composing || !splitting) return;
+    const titles = splitLines.value.split('\n').map((line) => line.trim()).filter(Boolean);
+    splitLines.setAttribute('aria-invalid', String(!titles.length));
+    $('split-error').textContent = titles.length ? '' : 'タイトルを1件以上入力してください。';
+    if (!titles.length) {
+      splitLines.focus();
+      return;
+    }
+    const { original, key } = splitting;
+    const now = Date.now();
+    const added = titles.map((title, i) => ({
+      id: newId(),
+      title,
+      memo: '',
+      done: false,
+      status: 'open',
+      createdAt: now - i,          // どの並び順でも、書いた順に上から並ぶようにする
+    }));
+    dropDraft(key);
+    commit(() => {
+      // 開いている間に別のタブで変わっていれば、新しい内容を引き継ぐ。削除されていれば、開いたときの内容を使う
+      const { due, priority, categories: chosen } = todos.find((t) => t.id === original.id) ?? original;
+      todos.push(...added.map((t) => ({ ...t, due, priority, categories: chosen })));
+    });
+    splitDialog.close();
+    const hidden = added.filter((t) => !visibleIds.includes(t.id)).length;
+    say(`${added.length}件の TODO に分割しました${hidden ? `(現在の絞り込みでは${hidden === added.length ? '' : `${hidden}件が`}表示されません)` : ''}。`);
+  });
+
+  // ---- 編集 ----
 
   // draft は復元する入力途中の内容({ fields, shown })
   function startEdit(id, draft) {
@@ -2580,10 +2688,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function removeTodos(match) {
     let removed = [];
     const edits = new Map();        // 削除した TODO の ID -> 編集中だった内容 { fields, touched }
+    const splits = new Map();       // 分割の下書きのキー -> 内容
     commit(() => {
       removed = todos.filter(match);
       todos = todos.filter((t) => !match(t));
       for (const t of removed) {
+        const split = doc.cells.get(SPLIT_DRAFT_PREFIX + t.id)?.v;
+        if (split) splits.set(SPLIT_DRAFT_PREFIX + t.id, split);
         const d = drafts.get(EDIT_DRAFT_PREFIX + t.id);
         const fields = d?.read();
         if (fields) edits.set(t.id, { fields, touched: d.touched });
@@ -2604,6 +2715,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
           touchDraft(key);
           if (drafts.has(key)) drafts.get(key).touched = touched;
         }
+        for (const [key, split] of splits) setCell(key, split);
+        if (splits.size) save();
       },
       focus: () => focusRow(removed[0].id),
     });

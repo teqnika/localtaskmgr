@@ -100,7 +100,8 @@ main(async () => {
     eq('ドラッグで文字を選択したときは開かない', [(await p.evaluate(() => getSelection().toString())).length > 2, await edit('a').count()], [true, 0]);
     await p.evaluate(() => getSelection().removeAllRanges());
     await row(p, 'c').locator('.status').focus(); await p.keyboard.press('Tab');
-    eq('状態ボタンから Tab で移ると「編集」ボタンが現れ(opacity 1)、:focus-visible の枠が出る', [await active(p), await visible(p.locator('#list button[aria-label="編集: 題名c"]')), ...await ring(p)], ['編集: 題名c', true, true, true]);
+    eq('状態ボタンの次の Tab で、「分割」ボタンに移る', [await active(p), ...await ring(p)], ['分割: 題名c', true, true]); await p.keyboard.press('Tab');
+    eq('さらに Tab で移ると「編集」ボタンが現れ(opacity 1)、:focus-visible の枠が出る', [await active(p), await visible(p.locator('#list button[aria-label="編集: 題名c"]')), ...await ring(p)], ['編集: 題名c', true, true, true]);
     await p.keyboard.press('Enter'); eq('Enter で編集が開く', await edit('c').count(), 1);
     await p.keyboard.press('Escape'); await p.keyboard.press('Tab');
     eq('Tab で離れると「編集」ボタンは再び隠れる', [await active(p), await visible(p.locator('#list button[aria-label="編集: 題名c"]'))], ['削除: 題名c', false]);
