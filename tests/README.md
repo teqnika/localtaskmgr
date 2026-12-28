@@ -44,7 +44,7 @@ ONLY=JSON node cases/features-and-old-tabs.js
 
 画像と一時ファイルは OS の一時フォルダーに作り、終了時に消します。
 
-どのブランチへのプッシュでも、GitHub Actions(`.github/workflows/test.yml`)が Linux の Chromium で、全件を4組に分けて同時に実行します(各組で `node run.js --jobs 3 --shard 番号/4`)。組は、`update-from-old` のように複数回実行するものを先に、残りを名前の順に、1組目から順に配って作ります。
+どのブランチへのプッシュでも、GitHub Actions(`.github/workflows/test.yml`)が Linux の Chromium で、全件を4組に分けて同時に実行します(各組で `node run.js --jobs 3 --shard 番号/4`)。組は、`update-from-old` のように複数回実行するものを先に、残りを名前の順に、1組目から順に配って作ります。fork からの Pull Request では、Pull Request の作成と更新のときに実行します。
 
 ## 結果
 

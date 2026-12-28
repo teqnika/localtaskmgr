@@ -17,8 +17,9 @@ jobs:
   test:
     # 同じリポジトリの PR は push で動くので、二重に動かさない
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # 飛ばした job のチェックは成功扱いになる。必須チェック「テスト (1/4)」などを素通りさせないよう、飛ばすときは別の名前にする(条件は上の if の逆)
-    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'PR では省略 (push で実行)' || format('テスト ({0}/4)', matrix.shard) }}
+    # 飛ばした job のチェックは成功扱いになるが、名前の式は評価されず、式のまま表示される。
+    # matrix を使う名前なら必須チェック「テスト (1/4)」などと一致しないため、素通りしない。固定の名前にしないこと
+    name: テスト (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false   # 1組が失敗しても、ほかの組の結果も見る
