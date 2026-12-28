@@ -949,6 +949,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let corrupt = null;             // 壊れた localStorage の元データ { raw, key, kept: 退避先, inDb }。退避できるまで上書きしない
   let goodSources = 0;
   let storeStatus = '';
+  let dismissed = null;           // 保存失敗の通知を閉じたときの doc。これより新しい変更が保存できないときだけ、また通知する
   const RETRY_DELAY = 2000;
 
   function noteCorruption(place, key) {
@@ -1372,9 +1373,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (!ready) return;
     const bothFailed = localFailed && dbFailed;
     unsaved = bothFailed && !covered(doc, savedLocal, true) && !covered(doc, savedDb, true);
-    setNotice('save', unsaved ? '変更を保存できませんでした(容量不足、またはブラウザの設定で保存が無効です)。このページを閉じると変更が失われます。JSON に書き出してください。' : '');
+    if (!unsaved) dismissed = null;
+    setNotice('save', unsaved && !(dismissed && covered(doc, dismissed, true)) ? '変更を保存できませんでした(容量不足、またはブラウザの設定で保存が無効です)。このページを閉じると変更が失われます。JSON に書き出してください。' : '');
     const status = bothFailed || (!localFailed && !dbFailed) ? ''
-      : `ブラウザの保存先のうち${localFailed ? '控え(localStorage)' : '1つ(IndexedDB)'}を使えないため、もう片方だけに保存しています。`;
+      : `ブラウザの保存先のうち${localFailed ? '控え(localStorage)' : '1つ(IndexedDB)'}を使えないため、もう片方だけに保存しています。${dbFailed ? '開き直すと TODO が表示されないことがあるため、JSON に書き出してください。' : ''}`;
     if (status !== storeStatus) {
       storeStatus = status;
       whenReleased(() => {
@@ -1636,6 +1638,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (!text) return;
     const close = el('button', { type: 'button', textContent: '閉じる' });
     close.addEventListener('click', () => {
+      if (key === 'save') dismissed = doc;
       setNotice(key, '');
       heading.focus({ preventScroll: true });
     });
