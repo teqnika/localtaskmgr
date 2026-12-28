@@ -371,9 +371,12 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <div id="dock" class="dock">
   <div class="dock-notices">
     <div id="notices" role="alert"></div>
-    <div id="store-notice" class="store-notice" role="status" hidden>
-      <p id="store-status"></p>
-      <button type="button" id="store-close">閉じる</button>
+    <!-- 読み上げソフトに変化が伝わるよう、role="status" の要素は隠さず、内側だけを隠す -->
+    <div role="status">
+      <div id="store-notice" class="store-notice" hidden>
+        <p id="store-status"></p>
+        <button type="button" id="store-close">閉じる</button>
+      </div>
     </div>
   </div>
   <div id="undo" class="undo" role="group" aria-label="削除の取り消し" hidden>
@@ -388,8 +391,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.5.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '66670e7';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.5.1';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '1540820';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -426,8 +429,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let categories = [];            // { id, name, color }。TODO は categories に ID の配列を持つ(配列は書き換えず差し替える)
   let settings = { filter: 'all', sort: 'due', category: 'all' }; // category は all / none / id:<カテゴリ ID>
   let ready = false;              // 保存先を読み終え、操作できる状態になった
-  const drafts = new Map();       // 下書きのキー -> { read, reset, shown, dirty, touched }。shown はこのタブが最後に保存・復元した内容(JSON)、
-                                  // touched はこのタブで入力したか(復元しただけなら false)、reset は常設のフォーム(追加欄)だけが持つ
+  const drafts = new Map();       // 下書きのキー -> { read, reset, form, dismiss, erased, shown, dirty, touched }。shown はこのタブが最後に保存・復元した内容(JSON)、
+                                  // touched はこのタブで入力したか(復元しただけなら false)、reset は常設のフォーム(追加欄)だけが持つ。
+                                  // form と dismiss(保存せずに閉じる)は編集フォームだけが持つ。erased は、変換が終わるまで閉じるのを待っている下書きの内容
   let draftTimer = 0;
   let dueIsDefault = true;        // 追加欄の期限が初期値(翌日)のままで、利用者が選んだり消したりしていない
   const undoStack = [];           // 削除の取り消し方 { text, done, restore, reopen, focus } を積む
@@ -912,8 +916,15 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // 他のタブで下書きが追加・保存・消去されたとき。消えたのがこちらと同じ下書きなら、二重に追加しないよう追加欄を空にする。
   // 復元しただけの内容は、その後に他のタブで書き足されていても同じ下書きとみなす。
-  // このタブで入力した別の内容なら、残して保存し直す
+  // このタブで入力した別の内容なら、残して保存し直す。
+  // 編集フォームは、復元しただけなら、古い内容で上書きしないよう閉じる。このタブで入力していれば閉じない
   function followErasedDraft(key, d, cell, previous) {
+    if (d.dismiss && !d.touched) {
+      // 変換中にフォームを消すと compositionend が届かず、画面の更新が止まるおそれがあるため、変換が終わるまで待つ
+      if (composing && d.form.contains(document.activeElement)) d.erased = d.shown;
+      else d.dismiss();
+      return;
+    }
     const same = !d.touched
       || (JSON.stringify(previous?.v) === d.shown && (!cell.of || compareStamp(cell.of, previous.s) === 0));
     const value = same ? null : d.read();
@@ -1486,6 +1497,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // クリックにならなかった場合。click は pointerup の後に届くので、それを待つ
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => setTimeout(release), true);
   window.addEventListener('blur', release); // 入力欄の blur は対象にしない
+  // 離したことが届かなかった場合は、ボタンを押していないマウスの動きかキー操作で気付く。長押しの途中で通知が重ならないよう、時間では区切らない
+  window.addEventListener('pointermove', (e) => { if (pressing && e.pointerType === 'mouse' && e.buttons === 0) release(); }, true);
+  window.addEventListener('keydown', (e) => { if (pressing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) release(); }, true);
 
   // 通知の高さの分だけ下に余白を足し、最後までスクロールすれば隠れないようにする
   new ResizeObserver(([entry]) => {
@@ -1574,12 +1588,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // 状態ボタンを続けて押す間に行が動くと、次のクリックが別の TODO に当たる。そのため、ポインターで変えた行は、
   // ポインターがボタンから離れるまで(タッチでは最後のタップから約1秒)、変える前の状態で並べ替えと絞り込みを行う。
-  // それ以外の理由で描き直すときは待たない。代わりに、行が動いてから約1秒は、同じ場所へ来た別の行を押しても変えない(spot)
+  // それ以外の理由で描き直すときは待たない。代わりに、行が動いてから約1秒は、同じ場所へ来た別の行を押しても変えない(spot)。
+  // その間に押すたびに約1秒延ばすが、押し続けても反応しないままにならないよう、行が動いてから2秒(limit)を上限にする
   const HOLD_TIME = 1000;
+  const HOLD_LIMIT = 2000;
   const held = new Map();         // 待っている TODO の ID -> 変える前の { status, done }
   let holding = false;            // 待ったまま描き直している
   let holdTimer = 0;
-  let spot = null;                // 最後に状態ボタンを押した場所 { id, rect, until }
+  let spot = null;                // 最後に状態ボタンを押した場所 { id, rect, until, limit }
   let pointer = { type: '', x: 0, y: 0, down: false, fresh: false }; // fresh は、最後の操作がキーボードではない
   const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
@@ -1592,7 +1608,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (!held.size) return;
     held.clear();
     clearTimeout(holdTimer);
-    if (spot) spot.until = pointer.type === 'mouse' ? performance.now() + HOLD_TIME : Math.max(spot.until, performance.now() + 200);
+    if (!spot) return;
+    const now = performance.now();
+    spot.until = pointer.type === 'mouse' ? now + HOLD_TIME : Math.max(spot.until, now + 200);
+    spot.limit = now + HOLD_LIMIT;
   }
 
   function startHoldTimer() {
@@ -1647,7 +1666,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     }
     const now = performance.now();
     if (spot && spot.id !== id && now < spot.until && inside(spot.rect, e.clientX, e.clientY)) {
-      spot.until = now + HOLD_TIME;
+      spot.limit ??= now + HOLD_LIMIT; // 待っている間に、他のタブの変更で行が動いた
+      spot.until = Math.min(now + HOLD_TIME, spot.limit);
       say('行が動いたため、状態は変えていません。'); // 折り返すと一覧がずれるため、短くする
       return;
     }
@@ -1771,27 +1791,54 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return s.length <= URL_SHOWN || keep >= s.length ? s : `${s.slice(0, keep)}…`;
   }
 
-  // 内容が同じなら作り直さず、リンクのフォーカスや文字の選択を保つ
+  // 空白のない長い文字列は折り返しの計算に時間がかかり、画面が固まる。そのため、一覧のタイトルは先頭だけを表示する。
+  // 絵文字や結合文字の途中で切らないよう、見た目の1文字ずつ数え、切る位置を返す(Intl.Segmenter がなければ、コードポイントごとに数える)。
+  // 1文字に結合文字が大量に付くと文字数では短くならないため、UTF-16 の長さにも上限を設ける
+  const TITLE_SHOWN = 1000;
+  const TITLE_UNITS = 20000;
+  let segmenter;
+  function titleEnd(text) {
+    if (text.length <= TITLE_SHOWN) return text.length;
+    segmenter ??= Intl.Segmenter ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : { segment: (s) => s };
+    let count = 0;
+    let end = 0;
+    for (const part of segmenter.segment(text)) {
+      const next = end + (part.segment ?? part).length;
+      if (count === TITLE_SHOWN || (next > TITLE_UNITS && end > 0)) return end;
+      // 最初の1文字だけで上限を超えるときは、その途中で切る。サロゲートペアの間は避ける
+      if (next > TITLE_UNITS) return text.codePointAt(TITLE_UNITS - 1) > 0xffff ? TITLE_UNITS - 1 : TITLE_UNITS;
+      count++;
+      end = next;
+    }
+    return end;
+  }
+  const cutAt = (text, end) => (end < text.length ? `${text.slice(0, end)}…` : text);
+
+  // 内容が同じなら作り直さず、リンクのフォーカスや文字の選択を保つ。limit より後ろは省いて「…」を付ける
   const linkedTexts = new WeakMap();
-  function setLinkedText(node, text) {
+  function setLinkedText(node, text, limit = text.length) {
     if (linkedTexts.get(node) === text) return;
     linkedTexts.set(node, text);
     const parts = [];
     let at = 0;
     for (const { start, end, href } of findLinks(text)) {
       const shown = shortUrl(text.slice(start, end));
+      // limit をまたぐ URL は、短い表示が収まるときだけリンクにする。途中で切った URL は別の行き先になるため、リンクにしない
+      if (start >= limit || (end > limit && start + shown.length > limit)) break;
       parts.push(text.slice(at, start), el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: shown, ...(shown !== text.slice(start, end) && { title: text.slice(start, end) }) }));
       at = end;
     }
-    node.replaceChildren(...parts, text.slice(at));
+    node.replaceChildren(...parts, cutAt(text, Math.max(at, limit)).slice(at));
   }
 
   function updateRow(row, t, today) {
     row.li.classList.toggle('done', t.done);
     row.status.node.dataset.status = t.status;
     row.status.text.textContent = STATUS_LABELS[t.status];
-    row.status.node.setAttribute('aria-label', `状態 ${STATUS_LABELS[t.status]}: ${t.title}`);
-    setLinkedText(row.title, t.title);
+    const end = titleEnd(t.title);
+    const title = cutAt(t.title, end);
+    row.status.node.setAttribute('aria-label', `状態 ${STATUS_LABELS[t.status]}: ${title}`);
+    setLinkedText(row.title, t.title, end);
     row.priority.textContent = `優先度: ${PRIORITIES[t.priority]}`;
     row.priority.className = t.priority === 'high' && !t.done ? 'high' : '';
     const overdue = isOverdue(t, today);
@@ -1811,8 +1858,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     row.followTodo?.(t);
     row.memo.hidden = !t.memo.trim();
     setLinkedText(row.memo, t.memo);
-    row.editButton.setAttribute('aria-label', `編集: ${t.title}`);
-    row.deleteButton.setAttribute('aria-label', `削除: ${t.title}`);
+    row.editButton.setAttribute('aria-label', `編集: ${title}`);
+    row.deleteButton.setAttribute('aria-label', `削除: ${title}`);
     row.view.hidden = editing.has(t.id);
   }
 
@@ -2058,15 +2105,15 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       if (color !== initialColor) changes.color = color;
       return Object.keys(changes).length ? changes : null;
     };
-    drafts.set(draftKey, { read, shown: draft ? draft.shown : null, dirty: false, touched: false });
+    drafts.set(draftKey, { read, form, dismiss: () => close(form.contains(document.activeElement)), shown: draft ? draft.shown : null, dirty: false, touched: false });
     form.addEventListener('input', () => touchDraft(draftKey));
 
-    const close = () => {
+    const close = (moveFocus = true) => {
       dropDraft(draftKey);
       form.remove();
       row.form = null;
       row.view.hidden = false;
-      row.editButton.focus({ preventScroll: true });
+      if (moveFocus) row.editButton.focus({ preventScroll: true });
     };
     blockImeSubmit(form);
     form.addEventListener('submit', (e) => {
@@ -2074,7 +2121,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       if (composing) return;
       readLocal(); // 他のタブで追加・変更された名前とも比べる
       render();
-      if (!row.node.isConnected) return;
+      if (!row.node.isConnected || row.form !== form) return; // 他のタブで削除または保存されていた
       // 変えた項目だけを反映し、他のタブの変更を巻き戻さない
       const changes = read() ?? {};
       if ('name' in changes) {
@@ -2297,6 +2344,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         if (removed.length) changes.categoriesRemoved = removed;
         return Object.keys(changes).length ? changes : null;
       },
+      form,
+      dismiss: () => close(form.contains(document.activeElement)),
       shown: draft ? draft.shown : null,
       dirty: false,
       touched: false,
@@ -2310,14 +2359,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       initialCategories = current.categories.filter((c) => categories.some((x) => x.id === c));
     };
 
-    const close = () => {
+    const close = (moveFocus = true) => {
       editing.delete(id);
       dropDraft(draftKey);
       form.remove();
       row.form = null;
       row.followTodo = null;
       row.view.hidden = false;
-      row.editButton.focus({ preventScroll: true });
+      if (moveFocus) row.editButton.focus({ preventScroll: true });
     };
     blockImeSubmit(form);
     form.addEventListener('input', () => touchDraft(draftKey));
@@ -2591,6 +2640,16 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   document.addEventListener('compositionstart', () => { composing = true; });
   document.addEventListener('compositionend', () => {
     composing = false;
+    // 変換中に別のタブで保存された編集フォーム。変換を取り消して元の内容のままなら閉じ、入力していれば残す
+    for (const d of [...drafts.values()]) {
+      if (d.erased === undefined) continue;
+      const unchanged = !d.touched || JSON.stringify(d.read()) === d.erased;
+      d.erased = undefined;
+      if (!unchanged) continue;
+      d.dismiss();
+      save();                      // 変換の途中で保存し直した下書きも消す
+      renderPending = true;
+    }
     if (renderPending) setTimeout(render);
   });
 
@@ -2629,14 +2688,21 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
   $('update-check').addEventListener('change', (e) => setUpdateCheck(e.target.checked));
 
-  // 同時に開いた複数のタブが、通信や案内を重ねないようにする。ほかのタブが先に記録していれば false
+  // 同時に開いた複数のタブが、通信や案内を重ねないようにする。ほかのタブが先に記録しているか、記録を保存できなければ false。
+  // localStorage が使えないときは、ほかのタブの記録を IndexedDB から読み、書き込みが済むまでロックを放さない
   async function claim(key, v) {
-    const run = () => {
+    const run = async () => {
       if (readLocal()) render();
+      if (localFailed) await flushDb();
       if (!updateOn() || doc.cells.get(key)?.v === v) return false;
       setCell(key, v);
       save();
-      return true;
+      if (localFailed) await flushDb();
+      if (localFailed && dbFailed) {
+        setCell(key, null);        // 後で保存できるようになったときに、済んだことにしない
+        return false;
+      }
+      return updateOn();           // 待つ間にオフにされていれば進めない
     };
     let locked = false;
     try {
@@ -2646,9 +2712,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     }
   }
 
-  // 失敗しても何も表示しない。初回は案内だけを出し、通信は次に開いたときから
+  // 失敗しても何も表示しない。初回は案内だけを出し、通信は次に開いたときから。
+  // 保存先が両方使えないときは、案内や確認をしたことを残せず、開くたびに繰り返すため、どちらもしない
   async function checkForUpdate() {
-    if (!updateOn()) return;
+    if (!updateOn() || (localFailed && dbFailed)) return;
     if (!doc.cells.get(INFORMED_CELL)?.v) {
       if (!await claim(INFORMED_CELL, true)) return;
       setNotice('update-info', '新しい版があるかを、1日1回 GitHub に確かめます。そのとき IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。止めるには、下の「更新の確認」のチェックを外してください。', {

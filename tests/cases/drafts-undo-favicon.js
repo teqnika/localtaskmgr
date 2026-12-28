@@ -103,6 +103,44 @@ main(async () => {
       ok(`${name}: 復元後に自分で入力した内容は残り、復元できる`, await d.locator(input).count() === 1 && await d.inputValue(input) === 'Bで書き換え');
     });
   }
+  // 復元しただけの編集フォームは、別のタブで保存か取り消しをすると閉じる (#6)
+  for (const [name, input, begin, prepare, shown, before] of [
+    ['TODO の編集', '.edit textarea', (p) => edit(p, '対象'), (p) => add(p, '対象'), '.item .memo', ''],
+    ['カテゴリの編集', box, (p) => openEdit(p.locator('[aria-label="カテゴリを編集: 分類"]')), makeCategory, '#category-list .tag', '分類'],
+  ]) {
+    const press = (p, end) => p.locator(input).locator('xpath=ancestor::form').getByRole('button', { name: end }).click();
+    for (const end of ['保存', 'キャンセル']) for (const inside of [false, true]) {
+      await run(`${name}・${end}で閉じる`, {}, async (c) => {
+        const a = await open(c); await prepare(a); await begin(a); await a.fill(input, 'abc'); await saved(a);
+        const b = await open(c); const restored = await b.inputValue(input) === 'abc'; await b.focus(inside ? input : '#search');
+        await a.fill(input, 'abcdef'); await saved(a); await press(a, end); await saved(b);
+        const got = [restored, await b.locator(input).count(), await b.locator(shown).textContent(), await b.evaluate(() => document.activeElement.id || document.activeElement.textContent)];
+        const want = [true, 0, end === '保存' ? 'abcdef' : before, inside ? '編集' : 'search'];
+        ok(`${name}: 復元しただけのフォームは、別のタブの${end}で閉じる(フォーカスは${inside ? '「編集」ボタンへ移す' : 'ほかの欄から奪わない'})`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+        await shut(a); await shut(b); const [none, left] = await clean(c); const d = await open(c);
+        ok(`${name}: ${end}で閉じた後、開き直しても内容が正しい`, none && await d.locator(shown).textContent() === want[2], left);
+      });
+    }
+    // 変換を始めた直後で input がまだ届いていない間に、別のタブで保存された場合。変換の開始と終了はイベントで再現する
+    for (const [what, texts, stays] of [['入力せずに終える', [], false], ['取り消して元に戻す', ['abcか', 'abc'], false], ['入力して確定する', ['abcか'], true]]) {
+      await run(`${name}・変換中(${what})`, {}, async (c) => {
+        const a = await open(c); await prepare(a); await begin(a); await a.fill(input, 'abc'); await saved(a);
+        const b = await open(c); await b.focus(input); const compose = (type) => b.locator(input).dispatchEvent(type, { bubbles: true });
+        await compose('compositionstart'); await a.fill(input, 'abcdef'); await saved(a); await press(a, '保存'); await saved(b);
+        const during = await b.locator(input).count(); for (const text of texts) { await b.fill(input, text); await saved(b); }
+        await compose('compositionend'); await saved(b);
+        const got = [during, await b.locator(input).count(), await b.locator(shown).textContent()];
+        ok(`${name}: 変換中は閉じず、${what}と${stays ? '入力を残す' : '閉じて'}、画面の更新も止まらない`, JSON.stringify(got) === JSON.stringify([1, stays ? 1 : 0, 'abcdef']) && (!stays || await b.inputValue(input) === texts.at(-1)), JSON.stringify(got));
+        await shut(a); await shut(b); const d = await open(c);
+        ok(`${name}: 変換中(${what})の後に開き直すと、${stays ? '入力を復元する' : '古い下書きが残らない'}`, await d.locator(input).count() === (stays ? 1 : 0) && (!stays || await d.inputValue(input) === texts.at(-1)));
+      });
+    }
+    await run(`${name}・入力したフォーム`, {}, async (c) => {
+      const a = await open(c); await prepare(a); await begin(a); await a.fill(input, 'abc'); await saved(a);
+      const b = await open(c); const restored = await b.inputValue(input) === 'abc'; await press(b, 'キャンセル'); await saved(a);
+      ok(`${name}: このタブで入力したフォームは、別のタブで復元した同じ内容が取り消されても閉じない`, restored && await a.locator(input).count() === 1 && await a.inputValue(input) === 'abc');
+    });
+  }
   await run('追加後に別タブの下書きを復元', {}, async (c) => {
     // 一度追加して「入力した」記録が消えたタブで、他のタブの下書きが追加される場合
     const b = await open(c); await add(b, '先に追加'); await saved(b); const a = await open(c);
@@ -182,6 +220,40 @@ main(async () => {
       ok(`${width}x${height}: 隠れた通知もスクロールして閉じられる`, await p.locator('.notice').count() === n - 1);
     });
   }
+
+  // ---- 通知の遅れと読み上げの予防 (#7) ----
+  // lost が true の間、離したことをアプリに届かなくする
+  const lossy = () => {
+    window.lost = false;
+    for (const type of ['pointerup', 'pointercancel', 'click']) window.addEventListener(type, (e) => { if (window.lost) e.stopImmediatePropagation(); }, true);
+    window.fail = () => { Storage.prototype.setItem = () => { throw new Error('quota'); }; IDBObjectStore.prototype.put = () => { throw new Error('quota'); }; };
+  };
+  // ポインターやキーを使わずに TODO を追加し、保存を失敗させる
+  const failToSave = (p) => p.evaluate(() => { window.fail(); document.querySelector('#add-title').value = '保存できない'; document.querySelector('#add-form').requestSubmit(); });
+  const warned = (p) => p.locator('.notice', { hasText: '変更を保存できませんでした' }).count();
+  for (const [name, act] of [['マウスを動かす', (p) => p.mouse.move(9, 9)], ['キーを押す', (p) => p.keyboard.press('Tab')]]) {
+    await run(`離したことが届かない・${name}`, {}, async (c) => {
+      const p = await open(c, lossy); await p.mouse.move(5, 5); await p.evaluate(() => { window.lost = true; });
+      await p.mouse.down(); await p.mouse.up(); await failToSave(p); await p.waitForTimeout(300); await act(p); await p.waitForTimeout(100);
+      ok(`離したことが届かなくても、次に${name}と保存失敗の通知が出る`, await warned(p) === 1);
+    });
+  }
+  await run('長押し', {}, async (c) => {
+    const p = await open(c, lossy); await p.mouse.move(5, 5); await p.mouse.down(); await failToSave(p); await p.mouse.move(9, 9); await p.keyboard.press('Shift'); await p.waitForTimeout(1500);
+    const during = await warned(p); await p.mouse.up(); await p.waitForTimeout(200);
+    ok('押している間は、動かしても通知を出さず、離すと出す', during === 0 && await warned(p) === 1, String(during));
+  });
+  await run('保存先の状態の読み上げ', {}, async (c) => {
+    const p = await open(c, () => { window.failLocal = () => { Storage.prototype.setItem = () => { throw new Error('quota'); }; }; });
+    const look = () => p.evaluate(() => {
+      const text = document.querySelector('#store-status'), live = text.closest('[role="status"]'); window.live ??= live;
+      return [live === window.live && live.checkVisibility(), text.checkVisibility(), text.textContent.includes('localStorage'), live.getBoundingClientRect().height > 0];
+    });
+    const before = await look(); await p.evaluate(() => window.failLocal()); await add(p, '片方だけ'); await saved(p); const after = await look();
+    await p.click('#store-close'); const closed = await look();
+    const got = JSON.stringify([before, after, closed]);
+    ok('role="status" の要素は常に表示状態で、文言は後から入り、閉じると高さも残らない', got === JSON.stringify([[true, false, false, false], [true, true, true, true], [true, false, true, false]]), got);
+  });
 
   // ---- 4. Favicon ----
   const csp = source.match(/Content-Security-Policy" content="([^"]*)"/)[1];
