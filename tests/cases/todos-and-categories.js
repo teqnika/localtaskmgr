@@ -795,6 +795,60 @@ main(async () => {
     await p.context().close();
   }
 
+  // 長いタイトルは、一覧の表示だけを1,000文字までにする (#8)
+  {
+    const u = 'https://example.com/', family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', ga = '\u304B\u3099', host = `https://${'a'.repeat(2000)}.example/`;
+    // [名前, タイトル, 一覧の表示, リンクの行き先]
+    const long = [
+      ['1,000文字', 'W'.repeat(1000), 'W'.repeat(1000), []],
+      ['1,001文字', 'W'.repeat(1001), `${'W'.repeat(1000)}…`, []],
+      ['サロゲートペア 600個', '\u{1F600}'.repeat(600), '\u{1F600}'.repeat(600), []],
+      ['サロゲートペア 1,001個', `x${'\u{1F600}'.repeat(1000)}`, `x${'\u{1F600}'.repeat(999)}…`, []],
+      ['つないだ絵文字 1,001個', family.repeat(1001), `${family.repeat(1000)}…`, []],
+      ['結合文字 1,001個', ga.repeat(1001), `${ga.repeat(1000)}…`, []],
+      ['長い URL だけ', u + 'p'.repeat(5000), `${u}${'p'.repeat(19)}…`, [u + 'p'.repeat(5000)]],
+      ['境目をまたぎ、短い表示が収まる URL', `${'x'.repeat(900)} ${u}${'p'.repeat(200)} 後`, `${'x'.repeat(900)} ${u}${'p'.repeat(19)}……`, [u + 'p'.repeat(200)]],
+      ['境目をまたぎ、収まらない URL', `${'x'.repeat(970)} ${u}${'p'.repeat(200)} 後`, `${'x'.repeat(970)} ${u}${'p'.repeat(9)}…`, []],
+      ['境目より後ろの URL', `${'x'.repeat(1200)} ${u}`, `${'x'.repeat(1000)}…`, []],
+      ['ホスト名が長すぎる URL', host, `${host.slice(0, 1000)}…`, []],
+      ['結合文字が3万個付いた1文字', `e${'\u0301'.repeat(30000)}`, `e${'\u0301'.repeat(19999)}…`, []],
+      ['サロゲートペアの結合文字が1.5万個付いた1文字', `e${'\u{E0100}'.repeat(15000)}`, `e${'\u{E0100}'.repeat(9999)}…`, []],
+      ['2文字目に結合文字が3万個', `あe${'\u0301'.repeat(30000)}`, 'あ…', []],
+    ];
+    p = await open(); await seed(p, long.map(([, title], i) => item({ id: `n${i}`, title, createdAt: i + 1 })));
+    const seen = await p.locator('.item').evaluateAll((x) => Object.fromEntries(x.map((n) => [n.dataset.id, { text: n.querySelector('.title').textContent, links: [...n.querySelectorAll('.title a')].map((a) => a.href), labels: [...n.querySelectorAll('.status, .reveal, .delete')].map((b) => b.getAttribute('aria-label')) }])));
+    const kept = new Map((await data(p)).map((t) => [t.id, t.title]));
+    long.forEach(([name, title, text, links], i) => {
+      const got = seen[`n${i}`];
+      ok(`長いタイトル: ${name} の表示とリンク`, got.text === text && got.links.join() === links.join(), JSON.stringify([got.text.length, got.text.slice(-60), got.links.map((l) => l.length)]));
+      ok(`長いタイトル: ${name} の読み上げは1,000文字までで、データは全文`, got.labels.length === 3 && got.labels.every((l) => [...new Intl.Segmenter('ja').segment(l)].length <= 1020 && (title === text ? l.endsWith(title) : l.endsWith('…') || links.length > 0)) && kept.get(`n${i}`) === title, JSON.stringify(got.labels.map((l) => l.length)));
+    });
+    await p.context().close();
+
+    // Intl.Segmenter がない環境でも起動し、サロゲートペアを壊さずに省く
+    p = await open({}, () => { delete Intl.Segmenter; });
+    const plainCut = [['W'.repeat(1001), `${'W'.repeat(1000)}…`], [`x${'\u{1F600}'.repeat(1000)}`, `x${'\u{1F600}'.repeat(999)}…`], ['\u{1F600}'.repeat(600), '\u{1F600}'.repeat(600)]];
+    await seed(p, plainCut.map(([title], i) => item({ id: `s${i}`, title, createdAt: 9 - i })));
+    ok('Intl.Segmenter がなくても起動し、長いタイトルを省いて表示する', await p.evaluate(() => Intl.Segmenter === undefined) && JSON.stringify(await titles(p)) === JSON.stringify(plainCut.map(([, text]) => text)), JSON.stringify((await titles(p)).map((t) => t.length)));
+    await p.context().close();
+
+    p = await open(); const huge = `${'W'.repeat(100000)}末尾`;
+    // 入力欄は隠れたままなので、一覧の描画にかかる時間だけを測れる
+    const ms = await p.evaluate((title) => {
+      const at = performance.now(); document.querySelector('#add-title').value = title; document.querySelector('#add-form').requestSubmit();
+      document.querySelector('#list').getBoundingClientRect(); return Math.round(performance.now() - at);
+    }, huge);
+    ok(`空白のない英字10万文字のタイトルを追加しても固まらない(${ms}ms)`, ms < 3000 && (await titles(p))[0] === `${'W'.repeat(1000)}…`);
+    await p.reload(); await p.fill('#search', '末尾');
+    ok('10万文字のタイトルも、開き直した後のデータは全文で、省いた部分も検索できる', (await data(p))[0].title === huge && await p.locator('.item').count() === 1);
+    const [file] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
+    ok('10万文字のタイトルも、JSON は全文', JSON.parse(fs.readFileSync(await file.path(), 'utf8')).todos[0].title === huge);
+    const started = Date.now(); await openEdit(p.locator('.item .reveal')); const value = await p.inputValue('.edit input[type=text]');
+    console.log(`INFO 10万文字の編集フォームを開く: ${Date.now() - started}ms`);
+    ok('10万文字のタイトルも、編集フォームは全文', value === huge);
+    await p.context().close();
+  }
+
   // 見た目
   for (const [w, scheme] of [[360, 'light'], [360, 'dark'], [1000, 'light'], [1000, 'dark']]) {
     p = await open({ viewport: { width: w, height: 1000 }, colorScheme: scheme });
