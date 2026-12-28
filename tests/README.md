@@ -23,7 +23,7 @@ npx playwright install chromium
 | 全件 | `node run.js` |
 | 一部だけ | `node run.js links footer` |
 | http(127.0.0.1)で開く | `node run.js --http` |
-| 同時に3本ずつ | `node run.js --jobs 3` |
+| 順に1本ずつ(既定は同時に4本ずつ) | `node run.js --jobs 1` |
 | 成功した項目も表示 | `node run.js --verbose` |
 | 名前の一覧 | `node run.js --list` |
 | 4組に分けた1組目だけ | `node run.js --shard 1/4`(`--list` を付けると、その組の一覧を表示) |
@@ -40,7 +40,7 @@ TODO_FILE=/path/to/index.html node run.js
 ONLY=JSON node cases/features-and-old-tabs.js
 ```
 
-全件の所要時間は、順に実行して約17分、`--jobs 3` で約7分が目安です(実行環境によって変わります)。同時に実行すると負荷が上がり、保存や待ち時間のタイミングに関する問題が現れやすくなります。もう一度実行して成功しても、負荷のせいと決めつけず、原因を確かめてください。
+全件は既定(4本ずつ)で約12分(4コアの場合)が目安です(実行環境によって変わります)。同時に実行すると負荷が上がり、保存や待ち時間のタイミングに関する問題が現れやすくなります。もう一度実行して成功しても、負荷のせいと決めつけず、原因を確かめてください。
 
 画像と一時ファイルは OS の一時フォルダーに作り、終了時に消します。
 
