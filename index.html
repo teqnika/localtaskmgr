@@ -945,6 +945,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let savedLocal = EMPTY;         // localStorage に保存できている内容
   let dbFailed = false;
   let savedDb = EMPTY;            // IndexedDB に保存できている内容
+  let confirmedDb = EMPTY;        // そのうち、DB_NAME への書き込みが確定した内容
   let unsaved = false;            // どちらにも保存できていない変更がある
   let corrupt = null;             // 壊れた localStorage の元データ { raw, key, kept: 退避先, inDb }。退避できるまで上書きしない
   let goodSources = 0;
@@ -1027,13 +1028,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 版を上げて DB_NAME に置き場所を足すと、旧版のタブが開けなくなるため、分ける
   const TABS_DB_NAME = 'local-todo-tabs';
   const DB_TIMEOUT = 4000;
+  const TABS_DB_TIMEOUT = 500;    // なくても保存はできるので、長く待たない
   let db = null;
   let opening = null;
   let tabsDb = null;
   let openingTabs = null;
 
   // 制限を超えてから開いたときは null を返しておき、開いた時点で読み直す
-  function connect(name, use) {
+  function connect(name, use, limit) {
     let late = false;
     const opened = new Promise((resolve) => {
       const request = indexedDB.open(name, 1);
@@ -1049,22 +1051,22 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         else if (late) needsSave = true;
       };
     }).catch(() => null);
-    setTimeout(() => { late = true; }, DB_TIMEOUT);
+    setTimeout(() => { late = true; }, limit);
     return opened;
   }
 
-  const inTime = (promise) => Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, DB_TIMEOUT, null); })]);
+  const inTime = (promise, limit) => Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, limit, null); })]);
 
   function openDb() {
-    opening ??= connect(DB_NAME, (base) => { db = base; }).finally(() => { opening = null; });
-    return inTime(opening);
+    opening ??= connect(DB_NAME, (base) => { db = base; }, DB_TIMEOUT).finally(() => { opening = null; });
+    return inTime(opening, DB_TIMEOUT);
   }
 
-  // なくても保存はできるので、一度待って開かなければ、開くまで待たずに進める
+  // 一度待って開かなければ、開くまで待たずに進める
   function openTabsDb() {
     if (openingTabs) return null;
-    openingTabs = connect(TABS_DB_NAME, (base) => { tabsDb = base; }).finally(() => { openingTabs = null; });
-    return inTime(openingTabs);
+    openingTabs = connect(TABS_DB_NAME, (base) => { tabsDb = base; }, TABS_DB_TIMEOUT).finally(() => { openingTabs = null; });
+    return inTime(openingTabs, TABS_DB_TIMEOUT);
   }
 
   let cancelMerge = null;         // 確定前の統合を取り消す
@@ -1072,24 +1074,26 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 閉じる直前でも届くよう、読み取りを待たずに自分の内容を別キーへ書き、すぐ確定する。統合は次の flushDb が行う。
   // 統合は読み取りの往復が済むまで後の書き込みを待たせ、その間にページが閉じると、待っていた書き込みもすべて失われる。
   // そのため、先に取り消す。別のタブの処理は取り消せないので、待たされない TABS_DB_NAME にも書く。
-  // DB_NAME にも書くのは、旧版のタブと、旧版に戻した場合にも読めるようにするため
+  // DB_NAME にも書くのは、旧版のタブと、旧版に戻した場合にも読めるようにするため。
+  // DB_NAME が待たされているだけなら TABS_DB_NAME の確定で保存済みとし、DB_NAME への書き込みが失敗したら保存済みとしない。
+  // 統合できず、開き直しても読めないため。失敗の後は、DB_NAME への書き込みが成功するまで戻さない
   let copyCount = 0;
   function writeTabCopy() {
     if (!db) return;
     cancelMerge?.();
     const target = doc;
-    const bases = [db, tabsDb].filter(Boolean);
-    let failures = 0;
-    const fail = () => {
-      if (++failures < bases.length) return;
-      dbFailed = true;
-      updateStatus();
-    };
-    for (const base of bases) {
+    for (const base of [db, tabsDb].filter(Boolean)) {
+      const isMain = base === db;
+      const fail = () => {
+        if (!isMain) return;
+        savedDb = confirmedDb;
+        dbFailed = true;
+        updateStatus();
+      };
       try {
         const tx = base.transaction(STORE, 'readwrite');
         const store = tx.objectStore(STORE);
-        if (base === db) {
+        if (isMain) {
           store.put(docText(target), TAB_KEYS + TAB);
         } else {
           // 統合したタブが読んだものだけを消せるよう、毎回別のキーに書き、このタブの古いものは同時に消す
@@ -1098,7 +1102,16 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
           store.put(docText(target), key);
           store.delete(IDBKeyRange.bound(prefix, key, false, true));
         }
-        tx.oncomplete = () => { savedDb = target; dbFailed = false; updateStatus(); };
+        tx.oncomplete = () => {
+          if (isMain) {
+            confirmedDb = target;
+            dbFailed = false;
+          } else if (dbFailed) {
+            return;
+          }
+          savedDb = target;
+          updateStatus();
+        };
         tx.onabort = fail;
         tx.commit?.();
       } catch {
@@ -1181,7 +1194,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       };
       tx.oncomplete = () => {
         cancelMerge = null;
-        savedDb = target;
+        savedDb = confirmedDb = target;
         dropTabCopies(tabs.keys);
         const first = keepLocal && !keepLocal.kept;
         if (keepLocal) {
@@ -1204,6 +1217,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   let updateChecked = false;
 
+  const LOCK_TIMEOUT = 1000;
   let localBackup = null;         // IndexedDB を読めないまま、このタブが書き出した内容
 
   const isUpdated = (d) => d.cells.get(VERSION_CELL)?.v === APP_VERSION;
@@ -1272,21 +1286,28 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 遅れることがあるため、書き出したタブは閉じるまでロックを持ち続け、取れなかったタブは書き出さない
   async function checkUpdateLocally() {
     if (!needsBackup(doc)) return;
+    const source = doc;
+    let recorded;                 // 一度でも実行したら undefined 以外
     const run = () => {
+      if (recorded !== undefined) return recorded;
+      recorded = false;
       if ([APP_VERSION, LOCAL_BACKUP].includes(localClaim())) return false;
-      const recorded = claimLocally(LOCAL_BACKUP);
-      localBackup = doc;
-      startBackup(doc, recorded);
+      recorded = claimLocally(LOCAL_BACKUP);
+      localBackup = source;
+      startBackup(source, recorded);
       return recorded;
     };
-    let asked = false;
+    // Locks API が使えないときと、応答がないときは、ロックなしで進める。遅れて応答が来ても、重ねて書き出さない
     await new Promise((resolve) => {
-      Promise.resolve().then(() => navigator.locks.request(`local-todo:backup:${APP_VERSION}`, { ifAvailable: true }, (lock) => {
-        asked = true;
-        const hold = lock !== null && run();
+      const timer = setTimeout(() => { resolve(); run(); }, LOCK_TIMEOUT);
+      const answer = (lock) => {
+        clearTimeout(timer);
         resolve();
-        return hold ? new Promise(() => {}) : undefined;
-      })).catch(() => { if (!asked) run(); }).then(resolve);   // Locks API が使えないときは、ロックなしで進める
+        return lock !== null && run() ? new Promise(() => {}) : undefined;
+      };
+      Promise.resolve()
+        .then(() => navigator.locks.request(`local-todo:backup:${APP_VERSION}`, { ifAvailable: true }, answer))
+        .catch(() => { answer(); });
     });
   }
 
