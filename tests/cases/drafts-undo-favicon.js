@@ -255,6 +255,52 @@ main(async () => {
     ok('role="status" の要素は常に表示状態で、文言は後から入り、閉じると高さも残らない', got === JSON.stringify([[true, false, false, false], [true, true, true, true], [true, false, true, false]]), got);
   });
 
+  // ---- 閉じた保存失敗の通知 (#55) と、IndexedDB を使えないときの案内 (#56) ----
+  // window.down に ls / db を入れた保存先への書き込みを失敗させ、localStorage への書き込みを試した回数を数える
+  const breakable = () => {
+    window.down = ''; window.tries = 0; const set = Storage.prototype.setItem, put = IDBObjectStore.prototype.put;
+    Storage.prototype.setItem = function (...a) { window.tries++; if (window.down.includes('ls')) throw new Error('quota'); return set.apply(this, a); };
+    IDBObjectStore.prototype.put = function (...a) { if (window.down.includes('db')) throw new Error('quota'); return put.apply(this, a); };
+  };
+  const down = (p, which) => p.evaluate((x) => { window.down = x; window.tries = 0; }, which);
+  const dismiss = (p) => p.locator('.notice', { hasText: '変更を保存できませんでした' }).getByRole('button', { name: '閉じる' }).click();
+  // 再試行が2回以上済むのを待つ
+  const retried = async (p) => { await p.evaluate(() => { window.tries = 0; }); await p.waitForFunction(() => window.tries >= 2, null, { timeout: 15000 }); await p.waitForTimeout(200); };
+  await run('閉じた保存失敗の通知', {}, async (c) => {
+    const asked = []; c.on('page', (p) => p.on('dialog', (d) => { asked.push(d.type()); d.accept().catch(() => {}); }));
+    let p = await open(c, breakable); await add(p, '対象'); await saved(p);
+    await down(p, 'ls db'); await add(p, '変更1'); await saved(p); const first = await warned(p);
+    await dismiss(p); await retried(p);
+    ok('閉じた後は、再試行だけでは通知を出さない', first === 1 && await warned(p) === 0, String(first));
+    await p.locator('.item', { hasText: '変更1' }).locator('.status').click(); await saved(p); const again = await warned(p); await retried(p);
+    ok('閉じた後に新しく変更した内容が保存できなければ、また出し、閉じるまで残す', again === 1 && await warned(p) === 1, String(again));
+    await dismiss(p); await openEdit(p.locator('[aria-label="編集: 対象"]')); await p.fill('.edit textarea', '途中'); await saved(p);
+    ok('下書きの保存の失敗でも、また出す', await warned(p) === 1);
+    await dismiss(p); await p.locator('.edit').getByRole('button', { name: 'キャンセル' }).click(); await p.click('[aria-label="削除: 対象"]'); await saved(p);
+    ok('削除の保存の失敗でも、また出す', await warned(p) === 1);
+    await down(p, ''); await p.waitForFunction(() => !document.querySelector('.notice'), null, { timeout: 10000 });
+    ok('保存できると、開いている通知が消える', await warned(p) === 0);
+    await down(p, 'ls db'); await add(p, '変更2'); await saved(p); await dismiss(p); await down(p, ''); await p.waitForFunction(() => window.tries > 0, null, { timeout: 10000 }); await saved(p);
+    await down(p, 'ls db'); await add(p, '変更3'); await saved(p);
+    ok('閉じている間に保存できた後、また失敗したら出す', await warned(p) === 1);
+    await dismiss(p); await retried(p); const quiet = await warned(p), before = asked.length; await p.reload(); await p.waitForSelector('#main:not([hidden])');
+    ok('通知を閉じていても、ページを閉じる前の確認は出す', quiet === 0 && before === 0 && asked.join() === 'beforeunload', JSON.stringify([quiet, before, asked]));
+  });
+  const advice = '開き直すと TODO が表示されないことがあるため、JSON に書き出してください。';
+  for (const [which, name, want] of [['db', 'IndexedDB', `ブラウザの保存先のうち1つ(IndexedDB)を使えないため、もう片方だけに保存しています。${advice}`], ['ls', 'localStorage', 'ブラウザの保存先のうち控え(localStorage)を使えないため、もう片方だけに保存しています。']]) {
+    for (const colorScheme of ['light', 'dark']) await run(`${name} だけ使えない・${colorScheme}`, { viewport: { width: 360, height: 640 }, colorScheme }, async (c) => {
+      const p = await open(c, breakable); await down(p, which); await add(p, '変更1'); await saved(p);
+      const m = await p.evaluate(() => {
+        const lum = (v) => { const [r, g, b] = v.match(/[\d.]+/g).map((n) => { n /= 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const box = document.querySelector('#store-notice'), text = document.querySelector('#store-status'), r = box.getBoundingClientRect(), s = getComputedStyle(box), [a, b] = [s.color, s.backgroundColor].map(lum).sort((x, y) => y - x);
+        return { text: text.textContent, height: Math.round(r.height), inside: r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && text.scrollWidth <= text.clientWidth && document.documentElement.scrollWidth <= innerWidth, contrast: (a + 0.05) / (b + 0.05) };
+      });
+      ok(`${name} だけ使えないときの文言が、360px の${colorScheme}で画面の3分の1以下の高さに収まり、読める`, m.text === want && m.inside && m.height <= 640 / 3 && m.contrast >= 4.5, JSON.stringify(m));
+      await p.click('#store-close'); await add(p, '変更2'); await p.waitForTimeout(4500);
+      ok(`${name} だけ使えないときの通知は、閉じた後に変更しても時間がたっても、繰り返し出ない(${colorScheme})`, await p.locator('#store-notice').isHidden());
+    });
+  }
+
   // ---- 4. Favicon ----
   const csp = source.match(/Content-Security-Policy" content="([^"]*)"/)[1];
   ok('CSP に足したのは img-src data: と、版の確認の connect-src 1か所だけ', csp === "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json", csp);

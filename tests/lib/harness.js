@@ -50,7 +50,7 @@ async function start() {
     const p = await c.newPage(); await p.goto(BLANK);
     const r = await p.evaluate(async (en) => {
       const req = (q) => new Promise((d, f) => { q.onsuccess = () => d(q.result); q.onerror = () => f(q.error); q.onblocked = () => f(new Error('blocked')); });
-      if (en === null) { await req(indexedDB.deleteDatabase('local-todo')); return null; }
+      if (en === null) { for (const name of ['local-todo', 'local-todo-tabs']) await req(indexedDB.deleteDatabase(name)); return null; }
       const o = indexedDB.open('local-todo', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); const db = await req(o);
       const st = db.transaction('kv', 'readwrite').objectStore('kv');
       for (const [k, v] of Object.entries(en)) await req(st.put(v, k));
@@ -119,6 +119,19 @@ async function start() {
     window.addEventListener('storage', (e) => e.stopImmediatePropagation(), true); window.BroadcastChannel = class { addEventListener() {} postMessage() {} };
     if (noLs) { Storage.prototype.getItem = () => { throw new Error('x'); }; Storage.prototype.setItem = () => { throw new Error('x'); }; }
   };
+  // 最初の読み込みだけ、IndexedDB が ms 後に開くようにする。file:// では再読み込みで sessionStorage が空になることがあるため、印は window.name に置く
+  const slowDb = (ms) => {
+    if (location.protocol === 'about:' || window.name.includes('slowDb')) return; window.name += 'slowDb ';
+    const o = IDBFactory.prototype.open; IDBFactory.prototype.open = function (...a) {
+      const q = {}; setTimeout(() => { const r = o.apply(this, a); for (const n of ['onupgradeneeded', 'onsuccess', 'onerror']) r[n] = (e) => { try { q.result = r.result; } catch { /* 開けなかった */ } q[n]?.(e); }; }, ms); return q;
+    };
+  };
+  // __hold の間は、保存データの読み取りの往復を続け、統合と更新確認を終わらせない。待たせていれば __held になる。hold なら最初の読み込みの最初から
+  const holdDb = (hold) => {
+    if (hold && location.protocol !== 'about:' && !window.name.includes('holdDb')) { window.name += 'holdDb '; window.__hold = true; }
+    const { getAll, get } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.getAll = function (...a) { const wait = () => { if (window.__hold) { window.__held = true; get.call(this, 'doc').onsuccess = wait; } }; if (this.transaction.db.name === 'local-todo') wait(); return getAll.apply(this, a); };
+  };
   const run = async (name, fn) => {
     if (ONLY && !name.includes(ONLY)) return;
     ran++; section = name; const made = []; try { await fn(async (o) => { const c = await context(o); made.push(c); return c; }); }
@@ -126,7 +139,7 @@ async function start() {
     for (const c of made) await c.close().catch(() => {});
   };
   const finish = () => { if (!ran) throw new Error(`実行した節がありません(ONLY=${ONLY ?? ''})`); section = '全体'; eq('コンソールエラー/警告なし', problems, []); eq('外部通信なし', external, []); eq('alert 等なし', dialogs.filter((t) => t !== 'beforeunload'), []); };
-  return { eq, install, APP, BLANK, browser, finish, problems, external, dialogs, watch, context, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, catState, tagsOf, importText, overflow, notice, breaker, deaf, run, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit };
+  return { eq, install, APP, BLANK, browser, finish, problems, external, dialogs, watch, context, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, pick, manage, cat, addCat, editCat, delCat, catState, tagsOf, importText, overflow, notice, breaker, deaf, slowDb, holdDb, run, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit };
 }
 
 module.exports = { mk, old, pack, byId, start };

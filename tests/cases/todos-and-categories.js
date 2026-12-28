@@ -72,7 +72,7 @@ main(async () => {
   const reset = async (p, { ls = {}, idb = {} }) => {
     await p.goto(BLANK);
     await p.evaluate(async ([local, entries]) => {
-      await new Promise((done, fail) => { const q = indexedDB.deleteDatabase('local-todo'); q.onsuccess = done; q.onerror = fail; });
+      for (const name of ['local-todo', 'local-todo-tabs']) await new Promise((done, fail) => { const q = indexedDB.deleteDatabase(name); q.onsuccess = done; q.onerror = fail; });
       if (Object.keys(entries).length) {
         await new Promise((done, fail) => {
           const q = indexedDB.open('local-todo', 1);
