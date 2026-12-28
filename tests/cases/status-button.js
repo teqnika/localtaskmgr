@@ -120,6 +120,24 @@ main(async () => {
     [x, y] = await at(p, 'B'); await tap(x, y, 1); eq('並べ替えた後は、上がってきた行を押せる', [await st(p, 'B'), await st(p, 'C')], ['inprogress', 'close']);
     await tap(x, y, 1); [x, y] = await at(p, 'A'); await tap(x, y, 2); eq('別の行を続けて押すと、両方とも最後のタップまで待つ', await order(p), 'BAC'); await p.waitForTimeout(1300); eq('最後のタップの後、両方を並べ替える', [await order(p), await all(p)], ['CBA', 'C:close B:close A:close']);
   }, { hasTouch: true, isMobile: true, viewport: { width: 360, height: 640 } });
+  // 押すたびに待ち時間が延びても、行が動いてから2秒で反応する (#16)
+  const phone = { hasTouch: true, isMobile: true, viewport: { width: 360, height: 640 } };
+  for (const [name, o, press] of [['マウス', {}, (p, x, y) => p.mouse.click(x, y)], ['タッチ', phone, (p, x, y) => p.touchscreen.tap(x, y)]]) await run(`待ち時間の上限(${name})`, async (c) => {
+    // 押す間隔が1秒以上空くと、上限がなくても押せて確認にならない。負荷で空いた回だけ、3回まで最初からやり直す
+    let r;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const p = await open(c); await load(p, three.map((t) => ({ ...t, ...S('open') }))); await btn(p, 'C').scrollIntoViewIfNeeded(); const [x, y] = await at(p, 'C');
+      await press(p, x, y); await press(p, x, y);   // C を Closed にし、待っている行を動かす
+      await p.evaluate(() => { window.addEventListener('click', () => { window.pressedAt = performance.now() - window.movedAt; }, true); window.movedAt = performance.now(); window.dispatchEvent(new Event('blur')); });
+      const moved = await order(p); const times = []; let changed = false;
+      while (!changed && (times.at(-1) ?? 0) < 4000) { await p.waitForTimeout(300); await press(p, x, y); times.push(Math.round(await p.evaluate(() => window.pressedAt))); changed = await st(p, 'B') !== 'open'; }
+      r = { attempt, moved, times, changed, gap: Math.max(...times.map((t, i) => t - (times[i - 1] ?? 0))), all: [await st(p, 'A'), await st(p, 'B'), await st(p, 'C')].join() };
+      await shut(p);
+      if (r.gap < 950) break;
+      console.log(`INFO ${name}: 押す間隔が空いたためやり直す ${JSON.stringify(r)}`);
+    }
+    ok(`${name}: 押し続けると、行が動いてから2秒までは変わらず、2秒を過ぎた最初の操作で変わる`, r.moved === 'BAC' && r.gap < 950 && r.changed && r.times.at(-1) >= 1950 && r.times.slice(0, -1).every((t) => t < 2050) && r.all === 'open,inprogress,close', JSON.stringify(r));
+  }, o);
   await run('タッチの絞り込み', async (c) => { const p = await open(c); await load(p, three); await pick(p, 'Open'); await btn(p, 'C').scrollIntoViewIfNeeded(); const [x, y] = await at(p, 'C'); await p.touchscreen.tap(x, y); await p.touchscreen.tap(x, y); const d = await order(p); await p.waitForTimeout(1300); eq('タッチ: 絞り込みで消える行も約1秒待つ', [d, await order(p), await st(p, 'B')], ['CBA', 'BA', 'open']); }, { hasTouch: true, isMobile: true, viewport: { width: 360, height: 640 } });
 
   // ---- 表示 ----

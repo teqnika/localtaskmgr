@@ -232,7 +232,7 @@ main(async () => {
     const long = 'W'.repeat(3000); c = await ctx(vp); p = await open(c); await addCat(p, long); await add(p, long, [long]); eq('3000文字 一覧', await overflow(p), 0); await openEdit(btn(p.locator('#list > li'), '編集')); await openEdit(btn(p.locator('#category-list > li'), '編集')); eq('3000文字 編集中', await overflow(p), 0);
     await btn(p.locator('#list form'), 'キャンセル').click(); await btn(p.locator('#category-list form'), 'キャンセル').click(); await delCat(p, long); const b = await p.locator('#undo').boundingBox(); eq('3000文字 取り消し欄', [await overflow(p), b.x >= 0 && b.x + b.width <= 360 && b.height < 120], [0, true]);
     for (const [n, s] of [['空白なし英字1万文字', 'W'.repeat(1e4)], ['日本語10万文字', 'あ'.repeat(1e5)], ['空白なし英字10万文字', 'W'.repeat(1e5)]]) {
-      c = await ctx(vp); c.setDefaultTimeout(90000); p = await open(c); const t = Date.now(); await add(p, s); console.log(`INFO ${n}で追加: ${Date.now() - t}ms`); await settle(p); await reload(p); eq(`${n}の保持とはみ出し`, [(await titles(p))[0].length, await overflow(p)], [s.length, 0]); }
+      c = await ctx(vp); c.setDefaultTimeout(90000); p = await open(c); const t = Date.now(); await add(p, s); console.log(`INFO ${n}で追加: ${Date.now() - t}ms`); await settle(p); await reload(p); eq(`${n}の保持とはみ出し(一覧の表示は1,000文字まで)`, [(await dump(p)).todos[0].title === s, (await titles(p))[0] === `${s.slice(0, 1000)}…`, await overflow(p)], [true, true, 0]); }
   });
 
   await run('開閉の反復', async (ctx) => {

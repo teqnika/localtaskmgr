@@ -3,11 +3,11 @@ const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 
 const CASES = fs.readdirSync(path.join(__dirname, 'cases')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).sort();
-const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], ['--from', '1.2.0'], ['--from', '1.2.1'], ['--from', '1.3.0'], ['--from', '1.4.0']] };   // 引数を変えて複数回実行するもの
+const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], ['--from', '1.2.0'], ['--from', '1.2.1'], ['--from', '1.3.0'], ['--from', '1.4.0'], ['--from', '1.5.0']] };   // 引数を変えて複数回実行するもの
 const TIME_LIMIT = 20 * 60 * 1000;
 
 const USAGE = `使い方: node run.js [名前 ...] [--http] [--jobs 数] [--verbose] [--list] [--shard 番号/組数]\n名前: ${CASES.join(' ')}`;
-const options = { http: false, verbose: false, jobs: 1, list: false, shard: null };
+const options = { http: false, verbose: false, jobs: 4, list: false, shard: null };
 const names = [];
 const argv = process.argv.slice(2);
 while (argv.length) {

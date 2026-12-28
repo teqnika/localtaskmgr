@@ -185,8 +185,8 @@ main(async () => {
     eq('オンに戻すと、このタブも入る', await b.isChecked('#update-check'), true);
   });
   // セッションの復元などで、複数のタブが同時に開く場合。別のページで同じロックを持っておき、両方のタブを確認の直前で待たせてから放す
-  const both = async (c, init) => {
-    const holder = init ? null : await c.newPage();
+  const both = async (c, init, hold = !init) => {
+    const holder = hold ? await c.newPage() : null;
     if (holder) { await holder.goto(`${base}blank.html`); await holder.evaluate(() => new Promise((held) => navigator.locks.request('local-todo:update', () => { held(); return new Promise((r) => { window.release = r; }); }))); }
     const tabs = await Promise.all([open(c, 'new', init), open(c, 'new', init)]);
     if (holder) { await holder.evaluate(() => window.release()); await tabs[0].waitForTimeout(500); await holder.close(); }
@@ -206,6 +206,49 @@ main(async () => {
       else ok('確かめて知らせ、止まらない', c.asked.length > first && texts.includes(newerText), JSON.stringify([c.asked.length, texts]));
     });
   }
+  // 保存先の故障。noLocal は、ほかのタブからの知らせも届かない (#48、#49)
+  const noLocal = () => {
+    Storage.prototype.getItem = () => { throw new Error('x'); }; Storage.prototype.setItem = () => { throw new Error('x'); };
+    window.BroadcastChannel = class { addEventListener() {} postMessage() {} };
+  };
+  const noDb = () => { IDBFactory.prototype.open = () => { throw new Error('x'); }; };
+  const neither = () => { Storage.prototype.getItem = () => { throw new Error('x'); }; Storage.prototype.setItem = () => { throw new Error('x'); }; IDBFactory.prototype.open = () => { throw new Error('x'); }; };
+  const stuck = () => { Storage.prototype.getItem = () => { throw new Error('x'); }; Storage.prototype.setItem = () => { throw new Error('x'); }; IDBFactory.prototype.open = () => ({}); };   // 開く要求が終わらない
+  const readOnly = () => { Storage.prototype.setItem = () => { throw new Error('x'); }; IDBObjectStore.prototype.put = () => { throw new Error('x'); }; };
+  await run('IndexedDB だけのとき、同時に開いた2つのタブ', async (c) => {
+    c.reply = (r) => fulfill(r, NEWER);
+    let [tabs, texts] = await both(c, noLocal, true);
+    eq('初回の案内は合計1回で、通信しない', [texts, c.asked.length], [[UPDATE_INFO], 0]);
+    for (const p of tabs) await shut(p);
+    await c.clock.setSystemTime(new Date(NEXT_DAY));
+    [tabs, texts] = await both(c, noLocal, true);
+    eq('翌日の通信と通知も合計1回', [c.asked.length, texts], [1, [newerText]]);
+  });
+  for (const [label, init] of [['IndexedDB だけ使える', noLocal], ['localStorage だけ使える', noDb]]) {
+    await run(label, async (c) => {
+      const p = await open(c, 'new', init); const first = [await notices(p), c.asked.length];
+      await reopen(p); await reopen(p); const same = [await notices(p), c.asked.length];
+      await c.clock.setSystemTime(new Date(NEXT_DAY)); await reopen(p);
+      eq('初回の案内と、1日1回の確認が動く', [first, same, c.asked.length], [[[UPDATE_INFO], 0], [[], 1], 2]);
+    });
+  }
+  for (const [label, init] of [['保存先が両方使えない', neither], ['localStorage が使えず、IndexedDB の応答もない', stuck]]) {
+    await run(label, async (c) => {
+      const p = await open(c, 'new', init); const seen = [(await notices(p)).includes(UPDATE_INFO)];
+      await fillAdd(p, '#add-title', '保存できない'); await submitAdd(p); const titles = await p.locator('#list .title').allTextContents();
+      await reopen(p); seen.push((await notices(p)).includes(UPDATE_INFO));
+      await c.clock.setSystemTime(new Date(NEXT_DAY)); await reopen(p); seen.push((await notices(p)).includes(UPDATE_INFO));
+      eq('起動は止まらず、何度開いても案内も通信もしない', [titles, seen, c.asked.length], [['保存できない'], [false, false, false], 0]);
+    });
+  }
+  await run('案内の後に、両方に書き込めなくなった', async (c) => {
+    c.reply = (r) => fulfill(r, NEWER);
+    let p = await informed(c); await shut(p);
+    p = await open(c, 'new', readOnly); await reopen(p);
+    eq('同じ日に2回開いても通信せず、通知もしない', [c.asked.length, (await notices(p)).includes(newerText)], [0, false]);
+    await shut(p); p = await open(c);
+    eq('書き込めるようになれば、次に開いたときに確かめる', [c.asked.length, await notices(p)], [1, [newerText]]);
+  });
   await run('旧版のタブとの同時使用', async (c) => {
     const p = await informed(c); await p.uncheck('#update-check'); await p.waitForTimeout(300);
     const old = await open(c, 'old-1.4.0'); await fillAdd(old, '#add-title', '旧版で追加'); await submitAdd(old); await old.waitForTimeout(400); await shut(old);

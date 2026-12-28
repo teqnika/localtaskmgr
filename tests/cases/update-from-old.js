@@ -126,10 +126,28 @@ main(async () => {
 
   await run('保存失敗の通知と長押し', async (ctx) => {
     install(FILE); for (const [down, label] of [['ls db', '両方'], ['ls', 'localStorage'], ['db', 'IndexedDB']]) for (const vp of [{ width: 360, height: 740 }, { width: 1000, height: 700 }]) for (const target of ['追加', 'カテゴリを追加']) {
-      const c = await ctx({ viewport: vp }); const p = await open(c, { init: breaker, arg: '' }); await manage(p); const add1 = target === '追加'; const b = p.locator(add1 ? '#add-form button[type=submit]' : '#category-form button'); if (!add1) await b.scrollIntoViewIfNeeded(); await p.evaluate((x) => { window.__down = x; }, down); let shown = 0, ok = 0;
-      // 追加の入力欄はモーダルの中にあり、押すと閉じる。本文が動かないことは「TODO を追加」ボタンの位置で見る
-      for (let i = 0; i < 4; i++) { const ref = p.locator('#add-open'); const r0 = await ref.boundingBox(); if (add1) await openAdd(p); await p.fill(add1 ? '#add-title' : '#category-name', 'P' + i); await b.scrollIntoViewIfNeeded(); const x = await b.boundingBox(); await p.mouse.move(x.x + x.width / 2, x.y + x.height / 2); await p.waitForTimeout(150); await p.mouse.down(); await p.waitForTimeout(300); const during = await b.boundingBox(); await p.mouse.up(); await settle(p); await closeAdd(p); const r1 = await ref.boundingBox(); if (add1 && (during.y !== x.y || r1.y !== r0.y)) shown++; const names = add1 ? await titles(p) : (await dump(p)).categories.map((k) => k.name); if (names.includes('P' + i)) ok++; for (const n of await p.locator('#dock button:visible', { hasText: '閉じる' }).all()) await n.click().catch(() => {}); }
-      eq(`${label}の失敗・${vp.width}px・「${target}」長押し 4回`, [ok, shown], [4, 0]);
+      const c = await ctx({ viewport: vp }); const p = await open(c, { init: breaker, arg: '' }); await manage(p); const add1 = target === '追加'; const b = p.locator(add1 ? '#add-form button[type=submit]' : '#category-form button'); const input = add1 ? '#add-title' : '#category-name';
+      const warned = () => p.evaluate(() => [...document.querySelectorAll('#notices .notice')].some((n) => n.textContent.includes('変更を保存できませんでした')) || !document.querySelector('#store-notice').hidden);
+      let shown = 0, ok = 0; const failed = [], early = [], after = [];
+      // 位置を測ってから押すまでの間に通知が出ると、ボタンが覆われて押せない。負荷で遅れても順番が変わらないよう、
+      // 通知のない状態で押し、押したまま入力して保存を失敗させる
+      for (let i = 0; i < 4; i++) {
+        // 追加の入力欄はモーダルの中にあり、押すと閉じる。本文が動かないことは「TODO を追加」ボタンの位置で見る
+        const ref = p.locator('#add-open'); const r0 = await ref.boundingBox(); if (add1) await openAdd(p);
+        await p.evaluate(() => { window.__down = ''; }); await p.fill(input, 'p' + i);
+        await p.waitForFunction(([key, text]) => { const v = JSON.parse(localStorage.getItem('local-todo:data')).cells[key]?.v; return (v?.title ?? v?.name) === text && !document.querySelector('#notices .notice') && !document.querySelector('#store-status').textContent; }, [add1 ? 'draft:add' : 'draft:category:add', 'p' + i]);
+        await b.scrollIntoViewIfNeeded(); const x = await b.boundingBox(); await p.mouse.move(x.x + x.width / 2, x.y + x.height / 2); await p.mouse.down();
+        await p.evaluate((d) => {
+          window.__down = d; window.__failed = false; const [proto, name] = d.includes('ls') ? [Storage.prototype, 'setItem'] : [IDBDatabase.prototype, 'transaction'], real = proto[name];
+          proto[name] = function (...a) { try { return real.apply(this, a); } catch (e) { window.__failed = true; throw e; } };
+        }, down);
+        await p.fill(input, 'P' + i); await p.evaluate(() => new Promise((r) => setTimeout(r, 400)));   // 下書きの保存(入力の300ms後)より必ず後
+        failed.push(await p.evaluate(() => window.__failed)); early.push(await warned()); const during = await b.boundingBox(); await p.mouse.up(); await settle(p); after.push(await warned());
+        await closeAdd(p); const r1 = await ref.boundingBox(); if (add1 && (during.y !== x.y || r1.y !== r0.y)) shown++; const names = add1 ? await titles(p) : (await dump(p)).categories.map((k) => k.name); if (names.includes('P' + i)) ok++;
+        for (const n of await p.locator('#dock button:visible', { hasText: '閉じる' }).all()) await n.click().catch(() => {});
+      }
+      const L = `${label}の失敗・${vp.width}px・「${target}」長押し 4回`; eq(L, [ok, shown], [4, 0]);
+      eq(`${L}: 押している間に保存が失敗し、通知は離した後に出る`, [failed, early, after], [Array(4).fill(true), Array(4).fill(false), Array(4).fill(true)]);
     }
     // 開くボタンのクリックで予約された押下の解除(setTimeout)が、すぐ後の押下を解除しないよう、n キーで開く
     { const c = await ctx(); const p = await open(c, { init: breaker, arg: '' }); await p.keyboard.press('n'); await p.evaluate(() => { window.__down = 'ls db'; }); await p.mouse.move(5, 5); await p.mouse.down(); await p.fill('#add-title', 'x'); await p.waitForTimeout(500); const held = (await notice(p)) === ''; await p.mouse.up(); await settle(p); eq('押している間は保留し、離すと通知', [held, (await notice(p)).includes('保存できません')], [true, true]); }
