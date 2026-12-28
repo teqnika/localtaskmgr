@@ -287,12 +287,12 @@ main(async () => {
       await settle(b); eq(`統合した後は、別に書いた内容を残さない: ${how}`, await tabs(c), 0);
       await btn(row(b, 'B'), '削除').click(); await settle(b); await shut(b); b = await open(c); eq(`その後の削除も復活しない: ${how}`, await titles(b), ['A', '前'].sort());
     }
-    { const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); await c.addInitScript(deaf, true); await c.addInitScript(slowDb, 4500); await c.addInitScript(holdDb, true); const p = await open(c); await p.waitForFunction(() => window.__held); await add(p, 'X'); await reload(p); eq('更新確認の途中で変更してすぐ再読み込み', await titles(p), ['T-1', 'X']); }
+    { const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); await c.addInitScript(deaf, true); await c.addInitScript(slowDb, 5500); await c.addInitScript(holdDb, true); const p = await open(c); await p.waitForFunction(() => window.__held); await add(p, 'X'); await reload(p); eq('更新確認の途中で変更してすぐ再読み込み', await titles(p), ['T-1', 'X']); }
   });
 
   await run('遅れて開く IndexedDB', async (ctx) => {
-    for (const ms of [5000, 13500]) {
-      const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); const p = await open(c, { ls: {}, init: slowDb, arg: ms }); const own = ms === 5000 ? ['先に追加'] : []; for (const t of own) await add(p, t); const first = await titles(p); // 変更すると、開くのを待つ時間が延びる
+    for (const ms of [6000, 13500]) {
+      const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); const p = await open(c, { ls: {}, init: slowDb, arg: ms }); const own = ms === 6000 ? ['先に追加'] : []; for (const t of own) await add(p, t); const first = await titles(p); // 変更すると、開くのを待つ時間が延びる
       const shown = await p.waitForFunction((n) => document.querySelectorAll('#list > li').length === n, own.length + 1, { timeout: 12000 }).then(() => true, () => false);
       eq(`${ms}ms 後に開くと、操作しなくても表示する`, [first, shown, await titles(p)], [own, true, ['T-1', ...own].sort()]); await settle(p); await shut(p); const q = await open(c, { ls: {} }); eq(`${ms}ms 後に開く前の変更も残る`, await titles(q), ['T-1', ...own].sort());
     }
@@ -300,14 +300,14 @@ main(async () => {
 
   // 2つのデータベースの片方だけの故障と、ロックの応答がない場合
   await run('片方のデータベースの故障', async (ctx) => {
-    // window.__bad = { name, how }。how: throw は書き込みの開始が例外、abort は確定前に中止(wait ミリ秒後)。open: none は応答なし、error は例外、数値はその時間だけ遅れる
+    // window.__bad = { name, how }。how: throw は書き込みの開始が例外、abort は確定前に中止(wait ミリ秒後)。open: none は応答なし、error は例外、数値はその時間だけ遅れる。delays: { 名前: 時間 } は複数を遅らせる
     const partly = (first) => {
       window.__bad = first; const is = (name, how) => window.__bad?.name === name && window.__bad.how === how;
       const { transaction } = IDBDatabase.prototype, { put, get } = IDBObjectStore.prototype, { open: openDb } = IDBFactory.prototype;
       IDBDatabase.prototype.transaction = function (...a) { if (a[1] === 'readwrite' && is(this.name, 'throw')) throw new Error('x'); const tx = transaction.apply(this, a); if (a[1] === 'readwrite' && is(this.name, 'abort')) tx.commit = () => {}; return tx; };
       IDBObjectStore.prototype.put = function (...a) { const r = put.apply(this, a); if (is(this.transaction.db.name, 'abort')) { const end = Date.now() + (window.__bad.wait ?? 0); const spin = () => { if (Date.now() >= end) { try { this.transaction.abort(); } catch { /* 中止済み */ } } else get.call(this, 'doc').onsuccess = spin; }; r.addEventListener('success', spin); } return r; };
       IDBFactory.prototype.open = function (name, ...a) {
-        const how = first?.name === name ? first.open : undefined; if (how === 'none') return {}; if (how === 'error') throw new Error('x'); if (how === undefined) return openDb.call(this, name, ...a);
+        const how = first?.name === name ? first.open : first?.delays?.[name]; if (how === 'none') return {}; if (how === 'error') throw new Error('x'); if (how === undefined) return openDb.call(this, name, ...a);
         const q = {}; setTimeout(() => { const r = openDb.call(this, name, ...a); for (const n of ['onupgradeneeded', 'onsuccess', 'onerror']) r[n] = (e) => { try { q.result = r.result; } catch { /* 開けなかった */ } q[n]?.(e); }; }, how); return q;
       };
     };
@@ -324,7 +324,11 @@ main(async () => {
       await add(p, 'X'); await settle(p); const said = [await warned(p), await p.textContent('#store-status')]; const n = dialogs.length; await shut(p); const asked = dialogs.length - n; p = await open(c, { ls: {} }); console.log(`INFO ${TABS} だけ${label}: 起動 ${ms}ms`);
       eq(`${TABS} だけ${label}: 起動を長く待たせず、データが残り、誤った警告を出さない`, [ms < 3000, first, said, asked, await titles(p)], [true, ['T-1'], [false, ''], 0, ['T-1', 'X']]);
     }
-    { const c = await ctx(); await idb(c, { doc: pack([mk('1')], []) }); const q = await c.newPage(); await q.goto(BLANK); await q.evaluate(([name, text]) => new Promise((done, fail) => { const r = indexedDB.open(name, 1); r.onerror = fail; r.onupgradeneeded = () => r.result.createObjectStore('kv').put(text, 'tab:zzz:000000001'); r.onsuccess = () => { r.result.close(); done(); }; }), [TABS, pack([mk('2')], [])]); await q.close();
+    const leftover = async (c) => { await idb(c, { doc: pack([mk('1')], []) }); const q = await c.newPage(); await q.goto(BLANK); await q.evaluate(([name, text]) => new Promise((done, fail) => { const r = indexedDB.open(name, 1); r.onerror = fail; r.onupgradeneeded = () => r.result.createObjectStore('kv').put(text, 'tab:zzz:000000001'); r.onsuccess = () => { r.result.close(); done(); }; }), [TABS, pack([mk('2')], [])]); await q.close(); };
+    // 起動の制限(4秒)の前と後
+    for (const ms of [1000, 5000]) { const c = await ctx(), got = []; await leftover(c); c.on('page', (p) => p.on('download', async (d) => { got.push(JSON.parse(fs.readFileSync(await d.path(), 'utf8')).todos.map((t) => t.title).sort()); }));
+      const p = await open(c, { ls: {}, init: partly, arg: { delays: { [MAIN]: ms, [TABS]: ms + 100 } } }); await p.waitForFunction(() => document.querySelectorAll('#list > li').length === 2, null, { timeout: 4000 }).catch(() => {}); await settle(p); eq(`両方が ${ms}ms 以上遅れても、${TABS} だけにある変更を更新前の書き出しに含める`, [await titles(p), got], [['T-1', 'T-2'], [['T-1', 'T-2']]]); }
+    { const c = await ctx(); await leftover(c);
       const p = await open(c, { ls: {}, init: partly, arg: { name: TABS, open: 2000 } }); const first = await titles(p); await p.waitForFunction(() => document.querySelectorAll('#list > li').length === 2, null, { timeout: 4000 }).catch(() => {}); eq(`${TABS} が遅れて開いたら、残っていた変更を読み直す`, [first, await titles(p)], [['T-1'], ['T-1', 'T-2']]); }
     { const c = await ctx(), got = []; const p = await c.newPage(); p.on('download', async (d) => { got.push(JSON.parse(fs.readFileSync(await d.path(), 'utf8')).todos.map((t) => t.title)); });
       await p.addInitScript(([k, v]) => { if (location.protocol === 'about:') return; localStorage.setItem(k, v); IDBFactory.prototype.open = () => { throw new Error('x'); }; const real = LockManager.prototype.request; LockManager.prototype.request = function (name, ...a) { if (!name.includes(':backup:')) return real.call(this, name, ...a); window.__answer = a.at(-1); return new Promise(() => {}); }; }, [KEY, pack([mk('1')], [])]);

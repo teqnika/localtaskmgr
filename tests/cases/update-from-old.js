@@ -96,11 +96,11 @@ main(async () => {
   await run('遅い IndexedDB と自動書き出し', async (ctx) => {
     const seed = async (c, titlesToAdd) => { install(OLD); const p = await open(c); for (const t of titlesToAdd) await add(p, t); await settle(p); const r = { ls: await lsAll(p), before: await state(p) }; await shut(p); install(FILE); return r; };
     const names = (e) => e && body(e.text)[0].map((t) => t.title).sort();
-    { const c = await ctx(), got = await saved(c), { before } = await seed(c, ['X']); await c.addInitScript(deaf, true); await c.addInitScript(slowDb, 4500); await c.addInitScript(holdDb, true);
+    { const c = await ctx(), got = await saved(c), { before } = await seed(c, ['X']); await c.addInitScript(deaf, true); await c.addInitScript(slowDb, 5500); await c.addInitScript(holdDb, true);
       const p = await open(c); await p.waitForFunction(() => window.__held); await add(p, '更新後'); const n = got.length; await reload(p); await settle(p); await reload(p); await settle(p);
       eq('更新確認の途中で変更して再読み込みしても、更新前の内容を1回だけ書き出す', [n, got.length, got[0] && body(got[0].text), await titles(p)], [0, 1, before, ['X', '更新後'].sort()]); }
     for (const same of [false, true]) { const c = await ctx(), got = await saved(c), { ls } = await seed(c, ['X']); if (!same) { install(OLD); const p = await open(c, { ls }); await add(p, 'Y'); await settle(p); await shut(p); install(FILE); }
-      let p = await open(c, { ls, init: slowDb, arg: 5000 }); await settle(p); const n = [got.length, names(got[0])]; await add(p, '更新後'); await p.waitForTimeout(2500); await shut(p); p = await open(c); await settle(p);
+      let p = await open(c, { ls, init: slowDb, arg: 6000 }); await settle(p); const n = [got.length, names(got[0])]; await add(p, '更新後'); await p.waitForTimeout(2500); await shut(p); p = await open(c); await settle(p);
       eq(`localStorage だけで書き出した後に IndexedDB が開く: ${same ? '同じ内容なら繰り返さない' : '新しい内容があれば書き出し直す'}`, [...n, got.length, names(got[1]), await titles(p)], [1, ['X'], same ? 1 : 2, same ? undefined : ['X', 'Y'], (same ? ['X', '更新後'] : ['X', 'Y', '更新後']).sort()]); }
     // file:// では localStorage 全体が空に見えることがあるので、データが見えたタブがある回だけを数える
     { const bad = []; let seen = 0; for (let i = 0; i < 8; i++) { const c = await ctx(), got = await saved(c), { ls } = await seed(c, ['X']); await idb(c, null); { const q = await c.newPage(); await q.goto(BLANK); await q.evaluate((e) => { localStorage.clear(); for (const [k, v] of Object.entries(e)) localStorage.setItem(k, v); }, ls); await q.close(); }

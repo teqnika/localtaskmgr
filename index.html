@@ -391,8 +391,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.5.1';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '1540820';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.5.2';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -1036,7 +1036,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let openingTabs = null;
 
   // 制限を超えてから開いたときは null を返しておき、開いた時点で読み直す
-  function connect(name, use, limit) {
+  function connect(name, use, expired) {
     let late = false;
     const opened = new Promise((resolve) => {
       const request = indexedDB.open(name, 1);
@@ -1052,22 +1052,25 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         else if (late) needsSave = true;
       };
     }).catch(() => null);
-    setTimeout(() => { late = true; }, limit);
+    expired.then(() => { late = true; });
     return opened;
   }
 
-  const inTime = (promise, limit) => Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, limit, null); })]);
+  const after = (ms) => new Promise((resolve) => { setTimeout(resolve, ms, null); });
 
   function openDb() {
-    opening ??= connect(DB_NAME, (base) => { db = base; }, DB_TIMEOUT).finally(() => { opening = null; });
-    return inTime(opening, DB_TIMEOUT);
+    const expired = after(DB_TIMEOUT);
+    opening ??= connect(DB_NAME, (base) => { db = base; }, expired).finally(() => { opening = null; });
+    return Promise.race([opening, expired]);
   }
 
-  // 一度待って開かなければ、開くまで待たずに進める
-  function openTabsDb() {
-    if (openingTabs) return null;
-    openingTabs = connect(TABS_DB_NAME, (base) => { tabsDb = base; }, TABS_DB_TIMEOUT).finally(() => { openingTabs = null; });
-    return inTime(openingTabs, TABS_DB_TIMEOUT);
+  // DB_NAME を開き終える(または諦める)まで待ち、そこから TABS_DB_TIMEOUT で開かなければ、待たずに進める。
+  // 両方が遅いだけのときに、こちらだけにある変更が更新前の書き出しから漏れるのを防ぐため
+  function openTabsDb(mainOpened) {
+    if (openingTabs && db) return null;
+    const expired = Promise.resolve(mainOpened).then(() => after(TABS_DB_TIMEOUT));
+    openingTabs ??= connect(TABS_DB_NAME, (base) => { tabsDb = base; }, expired).finally(() => { openingTabs = null; });
+    return Promise.race([openingTabs, expired]);
   }
 
   let cancelMerge = null;         // 確定前の統合を取り消す
@@ -1339,7 +1342,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         flushAgain = false;
         let pulled = false;
         try {
-          const [opened] = await Promise.all([db ?? openDb(), tabsDb ?? openTabsDb()]);
+          const mainOpened = db ?? openDb();
+          const [opened] = await Promise.all([mainOpened, tabsDb ?? openTabsDb(mainOpened)]);
           if (!opened) throw new Error('IndexedDB を開けません');
           const tabs = await readTabCopies();
           if (!updateChecked) await checkUpdateInDb(tabs);

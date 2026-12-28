@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, '..', '..');
 const FILE = path.resolve(process.env.TODO_FILE || path.join(ROOT, 'index.html'));   // 確認する対象
 const HTTP = process.argv.includes('--http');
-const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b', '1.3.0': '8bee2bafe34907b972613fa8e414d60b76b5af36', '1.4.0': '8310487cc25446ee54dc3dc8c691340198c013dc', '1.5.0': 'e72953a5f499b8cedc206b600486fa138d480ed9' };
+const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b', '1.3.0': '8bee2bafe34907b972613fa8e414d60b76b5af36', '1.4.0': '8310487cc25446ee54dc3dc8c691340198c013dc', '1.5.0': 'e72953a5f499b8cedc206b600486fa138d480ed9', '1.5.1': '8092f6c1f4ca39d8c585fd299dd3027763ae64e5' };
 // 直すまで失敗すると分かっている確認。実際の値まで同じときだけ、既知の失敗として数える。flaky はときどきだけ失敗するもので、成功しても「直っています」と表示しない
 const KNOWN = [
   { from: '1.0', name: '[同じ ID の両方を 1.0 で削除] 両方とも復活しない: localStorage が削除前', got: '[["T-1","T-2"],["カテゴリ"]]', issue: 9 },
