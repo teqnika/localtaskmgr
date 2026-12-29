@@ -47,6 +47,15 @@ main(async () => {
     await shut(p);
   });
 
+  await run('親子との組み合わせ', async (c) => {
+    const p = await open(c); await load(p); await p.locator('#list > li[data-id="ab"] .split').click(); await p.fill('#split-lines', '子1\n子2'); await p.click('#split-form button[type=submit]');
+    await p.locator('#list > li', { hasText: '子2' }).locator('.title').click(); await p.locator('.edit').getByLabel('仕事', { exact: true }).uncheck(); await p.locator('.edit').getByLabel('家', { exact: true }).uncheck(); await p.locator('.edit').getByLabel('趣味', { exact: true }).check(); await p.click('.edit button[type=submit]');
+    const rows = () => p.locator('#list > li').evaluateAll((l) => l.map((e) => `${e.querySelector('.title').textContent}${e.classList.contains('child') ? '(子)' : ''}`));
+    await filterBy(p, '仕事', '趣味'); const all = await rows(), at = all.indexOf('ab');
+    eq('親と子がどちらも条件に合えば、子は親のすぐ下に並ぶ', [all.length, all.slice(at + 1, at + 3).sort()], [5, ['子1(子)', '子2(子)']]);
+    await box(p, '仕事').uncheck(); eq('親が条件から外れると、子はほかの TODO と同じ段に並ぶ', (await rows()).sort(), ['c', '子2']);
+  });
+
   await run('キーボード', async (c) => {
     const p = await open(c); await load(p); await p.focus('#sort');
     const at = () => p.evaluate(() => { const e = document.activeElement; return e.closest('.option')?.textContent ?? e.textContent; });

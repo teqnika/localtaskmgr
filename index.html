@@ -160,6 +160,10 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 #message { min-height: 1.6em; margin-bottom: 8px; }
 .list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .item + .item { border-top: 1px solid var(--line); }
+/* 親のすぐ下に並べた子。字下げと、親から伸びる線で示す(読み上げには .parent を使う) */
+.item.child { position: relative; padding-left: 20px; }
+.item.child::before { content: ""; position: absolute; left: 16px; top: 0; width: 12px; height: 25px; border: solid var(--control); border-width: 0 0 2px 2px; }
+.parent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; color: var(--muted); }
 .view { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; padding: 12px 14px; }
 .content { grid-column: 1 / -1; order: -1; }
 /* 状態が変わっても幅が変わらないよう、一番長い表記(::after の見えない In-Progress)に合わせ、印の形・色・文字で区別する */
@@ -310,7 +314,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     <dialog id="split-dialog" class="add" aria-labelledby="split-heading">
     <h2 id="split-heading">TODO を分割</h2>
     <p id="split-title" class="split-title"></p>
-    <p id="split-hint" class="hint">期限、優先度、カテゴリを引き継いだ TODO を、1行に1件ずつ作ります。元の TODO はそのまま残ります。</p>
+    <p id="split-hint" class="hint">期限、優先度、カテゴリを引き継いだ TODO を、1行に1件ずつ、子として作ります。元の TODO は親として残ります。</p>
     <form id="split-form" novalidate autocomplete="off">
       <label class="field"><span>分割後のタイトル(1行に1件、必須)</span>
         <textarea id="split-lines" rows="5" aria-required="true" aria-describedby="split-hint split-error"></textarea></label>
@@ -416,8 +420,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.7.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = 'ca04891';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.9.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -447,6 +451,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 一番長い表記を変えるときは、CSS の .status::after の content も合わせる
   const STATUS_LABELS = { open: 'Open', inprogress: 'In-Progress', close: 'Closed' }; // 画面に出す表記。保存する値は STATUSES のまま
   const STATUS_PREFIX = 'status:';
+  const PARENT_PREFIX = 'parent:'; // 子の TODO の ID を付ける。値は親の ID
+  const inBackup = (key) => key.startsWith(STATUS_PREFIX) || key.startsWith(PARENT_PREFIX); // JSON に書き出す cells
   const SORTS = ['created', 'due', 'priority'];
 
   const $ = (id) => document.getElementById(id);
@@ -596,6 +602,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   //          status:<TODO の ID> は inprogress の印。TODO に項目を足すと 1.1.0 以前のタブが保存し直したときに失われるが、
   //          cells は知らないキーも残る。印は、同時に書いた done と番号が同じ間だけ有効で、
   //          どの版でも後から done を変えれば無効になる(done: true は close、false は open)
+  //          parent:<TODO の ID> は親の ID。同じ理由で cells に置く。親を削除しても残し、元に戻したときに親子に戻す
   // doc は書き換えず差し替える。旧版のデータは番号 0 として読む
 
   const TAB = Math.random().toString(36).slice(2, 10);
@@ -811,12 +818,25 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return statusFrom(rec.f.done, mark?.v === 'inprogress' && compareStamp(mark.s, rec.v.done) === 0);
   }
 
-  // doc から画面用の todos と categories を作る
+  // 子の ID -> 親の ID。親がないものは除く。親子は2段までなので、自分の子がある TODO は子として扱わない
+  // (親を削除した後に子を分割し、親を元に戻した場合など)。循環した記録があっても、どれも子にならないだけで済む
+  function parentsOf(d) {
+    const links = new Map();
+    for (const id of d.todos.keys()) {
+      const parent = d.cells.get(PARENT_PREFIX + id)?.v;
+      if (typeof parent === 'string' && parent !== id && d.todos.has(parent)) links.set(id, parent);
+    }
+    const parents = new Set(links.values());
+    return new Map([...links].filter(([id]) => !parents.has(id)));
+  }
+
+  // doc から画面用の todos と categories を作る。parent は親の ID(なければ空文字)
   function viewOf(d) {
+    const parents = parentsOf(d);
     const list = [...d.categories].map(([id, rec]) => ({ id, ...rec.f }))
       .sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1));
     const items = [...d.todos].map(([id, rec]) => ({
-      id, ...rec.f, status: statusOf(d, id, rec), categories: list.filter((c) => rec.cats.get(c.id)?.[0]).map((c) => c.id),
+      id, ...rec.f, status: statusOf(d, id, rec), parent: parents.get(id) ?? '', categories: list.filter((c) => rec.cats.get(c.id)?.[0]).map((c) => c.id),
     })).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
     return { todos: items, categories: list };
   }
@@ -846,6 +866,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         // 状態が変われば、done の値が同じでも番号を進める
         const changed = fields.filter((name) => !was || was[name] !== item[name] || (name === 'done' && was.status !== item.status));
         if (changed.includes('done') && item.status === 'inprogress') next.cells.set(STATUS_PREFIX + item.id, { v: 'inprogress', s: now });
+        if (item.parent !== undefined && item.parent !== (was?.parent ?? '')) next.cells.set(PARENT_PREFIX + item.id, { v: item.parent, s: now });
         const cats = new Map(rec.cats);
         const chosen = item.categories ?? [];
         const previous = was?.categories ?? [];
@@ -910,10 +931,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       needsSave = true;
     }
     if (!ready) return;
-    // 対象がなくなった下書きと状態の印は破棄する。戻した TODO は新しい記録になり、印も作り直す
+    // 対象がなくなった下書き、状態の印、親の記録は破棄する。戻した TODO は新しい記録になり、印も作り直す
     const orphaned = (key, prefix, records) => key.startsWith(prefix) && !records.has(key.slice(prefix.length));
     const stale = [...doc.cells.keys()].filter((k) =>
-      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, SPLIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories) || orphaned(k, STATUS_PREFIX, doc.todos));
+      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, SPLIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories) || orphaned(k, STATUS_PREFIX, doc.todos) || orphaned(k, PARENT_PREFIX, doc.todos));
     if (stale.length) {
       const cells = new Map(doc.cells);
       for (const key of stale) cells.delete(key);
@@ -1739,6 +1760,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   const normalize = (s) => s.normalize('NFKC').toLowerCase();
 
+  // 表示する TODO を上からの順に返す。子は親のすぐ後に並べる。親が表示されない子は、ほかの TODO と同じ段に並べる
   function visibleTodos() {
     const words = normalize($('search').value).split(/\s+/).filter(Boolean);
     const today = dateString(new Date());
@@ -1767,20 +1789,42 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     }[settings.sort];
     const placed = (t) => (held.has(t.id) ? { ...t, ...held.get(t.id) } : t);
     const done = (t) => held.get(t.id)?.done ?? t.done;
-    return [...todos.filter((t) => editing.has(t.id) || matches(placed(t))), ...orphans]
+    const shown = [...todos.filter((t) => editing.has(t.id) || matches(placed(t))), ...orphans]
       .sort((a, b) => done(a) - done(b) || compare(a, b));
+    const children = new Map(shown.filter((t) => !t.parent).map((t) => [t.id, []]));
+    const tops = shown.filter((t) => !children.has(t.parent) || !children.get(t.parent).push(t));
+    return tops.flatMap((t) => [t, ...(children.get(t.id) ?? [])]);
+  }
+
+  // 子の状態に合わせて親の状態を変えたら、その状態を返す。子がすべて close になれば親も close にし、
+  // 子が未完了に戻れば、親を自動で close にする前の状態に戻す
+  const closedFrom = new Map();   // 自動で close にした親の ID -> その前の状態
+  function followChild(child) {
+    const parent = todos.find((t) => t.id === child.parent);
+    if (!parent || parent.done === child.done) return '';
+    if (child.done && todos.some((t) => t.parent === parent.id && !t.done)) return '';
+    const status = child.done ? 'close' : closedFrom.get(parent.id) ?? 'open';
+    if (child.done) closedFrom.set(parent.id, parent.status);
+    else closedFrom.delete(parent.id);
+    Object.assign(parent, { status, done: child.done });
+    return status;
   }
 
   // 状態を by だけ進める(-1 なら戻す)
   function stepStatus(id, by) {
     let status = '';
+    let followed = '';
     commit(() => {
       const t = todos.find((x) => x.id === id);
       if (!t) return;
       status = STATUSES[(STATUSES.indexOf(t.status) + by + STATUSES.length) % STATUSES.length];
+      const wasDone = t.done;
       Object.assign(t, { status, done: status === 'close' });
+      closedFrom.delete(id);
+      if (t.done !== wasDone) followed = followChild(t);
     });
-    if (status) say(`状態を ${STATUS_LABELS[status]} にしました。`);
+    if (status) say(followed ? `${STATUS_LABELS[status]} にしました(親も ${STATUS_LABELS[followed]})。` // 折り返すと一覧がずれるため、短くする
+      : `状態を ${STATUS_LABELS[status]} にしました。`);
   }
 
   // 状態ボタンを続けて押す間に行が動くと、次のクリックが別の TODO に当たる。そのため、ポインターで変えた行は、
@@ -1883,7 +1927,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const margin = touch ? 12 : 0;
     spot = { id, rect: { left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin }, pressed: now, until: touch ? now + HOLD_TIME : Infinity };
     const t = todos.find((x) => x.id === id);
-    if (t && !held.has(id)) held.set(id, { status: t.status, done: t.done });
+    // 親も一緒に変わって行が動くことがあるため、親も待たせる
+    for (const x of todos) {
+      if (t && (x === t || x.id === t.parent) && !held.has(x.id)) held.set(x.id, { status: x.status, done: x.done });
+    }
     holding = true;
     try {
       stepStatus(id, by);
@@ -1929,6 +1976,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const title = el('div', { className: 'title' });
     const priority = el('span');
     const due = el('span');
+    const progress = el('span', { className: 'progress' });
+    const parent = el('p');
     const tags = el('p', { className: 'tags' });
     const memo = el('p', { className: 'memo' });
     const editButton = el('button', { type: 'button', className: 'reveal', textContent: '編集' });
@@ -1936,7 +1985,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const deleteButton = deleteIconButton();
     const view = el('div', { className: 'view' },
       status.node,
-      el('div', { className: 'content' }, title, el('div', { className: 'meta' }, priority, due), tags, memo),
+      el('div', { className: 'content' }, title, parent, el('div', { className: 'meta' }, priority, due, progress), tags, memo),
       el('div', { className: 'actions' }, splitButton, editButton, deleteButton)); // 見えない「編集」を挟み、「分割」と「削除」を離す
     const li = el('li', { className: 'item' }, view);
     li.dataset.id = id;
@@ -1945,7 +1994,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     title.addEventListener('click', (e) => { if (clickToEdit(e)) startEdit(id); });
     splitButton.addEventListener('click', () => openSplitDialog(id));
     deleteButton.addEventListener('click', () => removeTodos((t) => t.id === id));
-    return { li, view, status, title, priority, due, tags, memo, splitButton, editButton, deleteButton, form: null, followTodo: null };
+    return { li, view, status, title, parent, priority, due, progress, tags, memo, splitButton, editButton, deleteButton, form: null, followTodo: null };
   }
 
   function iconButton(className, title, icon) {
@@ -2042,7 +2091,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     node.replaceChildren(...parts, cutAt(text, Math.max(at, limit)).slice(at));
   }
 
-  function updateRow(row, t, today) {
+  // family は { parent: 親の TODO, nested: 親のすぐ下に並べるか, total: 子の件数, closed: そのうち完了の件数 }
+  function updateRow(row, t, today, family) {
     row.li.classList.toggle('done', t.done);
     row.status.node.dataset.status = t.status;
     row.status.text.textContent = STATUS_LABELS[t.status];
@@ -2050,6 +2100,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const title = cutAt(t.title, end);
     row.status.node.setAttribute('aria-label', `状態 ${STATUS_LABELS[t.status]}: ${title}`);
     setLinkedText(row.title, t.title, end);
+    row.li.classList.toggle('child', family.nested);
+    row.parent.hidden = !family.parent;
+    row.parent.className = family.nested ? 'sr-only' : 'parent';
+    row.parent.textContent = family.parent ? `親: ${cutAt(family.parent.title, titleEnd(family.parent.title))}` : '';
+    row.progress.hidden = !family.total;
+    row.progress.textContent = family.total ? `子 ${family.closed}/${family.total} 完了` : '';
+    row.splitButton.hidden = !!family.parent; // 親子は2段まで
     row.priority.textContent = `優先度: ${PRIORITIES[t.priority]}`;
     row.priority.className = t.priority === 'high' && !t.done ? 'high' : '';
     const overdue = isOverdue(t, today);
@@ -2096,6 +2153,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     renderedDay = today;
     visibleIds = items.map((t) => t.id);
     const keep = new Set(visibleIds);
+    const byId = new Map(todos.map((t) => [t.id, t]));
+    const childCounts = new Map(); // 親の ID -> { total, closed }。絞り込みで表示していない子も数える
+    for (const t of todos) {
+      if (!t.parent) continue;
+      const { total = 0, closed = 0 } = childCounts.get(t.parent) ?? {};
+      childCounts.set(t.parent, { total: total + 1, closed: closed + t.done });
+    }
 
     for (const [id, row] of rows) {
       if (!keep.has(id)) {
@@ -2109,7 +2173,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         row = createRow(t.id);
         rows.set(t.id, row);
       }
-      updateRow(row, t, today);
+      updateRow(row, t, today, { parent: byId.get(t.parent), nested: keep.has(t.parent), ...childCounts.get(t.id) });
       if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] ?? null);
     });
 
@@ -2525,7 +2589,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   function openSplitDialog(id) {
     const original = todos.find((t) => t.id === id);
-    if (!original || splitDialog.open) return;
+    if (!original || original.parent || splitDialog.open) return;
     endSplit();
     const key = SPLIT_DRAFT_PREFIX + id;
     const saved = doc.cells.get(key)?.v;
@@ -2588,8 +2652,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     dropDraft(key);
     commit(() => {
       // 開いている間に別のタブで変わっていれば、新しい内容を引き継ぐ。削除されていれば、開いたときの内容を使う
-      const { due, priority, categories: chosen } = todos.find((t) => t.id === original.id) ?? original;
-      todos.push(...added.map((t) => ({ ...t, due, priority, categories: chosen })));
+      const current = todos.find((t) => t.id === original.id);
+      const { due, priority, categories: chosen } = current ?? original;
+      todos.push(...added.map((t) => ({ ...t, due, priority, categories: chosen, parent: current ? original.id : '' })));
     });
     splitDialog.close();
     const hidden = added.filter((t) => !visibleIds.includes(t.id)).length;
@@ -2802,7 +2867,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // ---- 書き出しと読み込み ----
 
   // 保存データと同じく更新番号と削除の記録を含め、読み込み時に項目ごとに新しい方を残せるようにする。
-  // 設定と下書きは含めない。status は旧版(1.2.0 以降)向けの写しで、この版は cells の印を使う
+  // 設定と下書きは含めない。status は旧版(1.2.0 以降)向けの写しで、この版は cells の印を使う。親子関係も cells に入れる
   function backupText(d) {
     const view = viewOf(d);
     const { clock, categories: list, todos: items, gones } = JSON.parse(docText(d));
@@ -2819,7 +2884,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         return { ...item, categories: [...new Set([...t.categories, ...item.categories])], status: t.status };
       }),
       gones,
-      cells: Object.fromEntries([...d.cells].filter(([key]) => key.startsWith(STATUS_PREFIX))),
+      cells: Object.fromEntries([...d.cells].filter(([key]) => inBackup(key))),
     }, null, 2);
   }
 
@@ -2829,7 +2894,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function importDoc(incoming) {
     readLocal();
     const was = viewOf(doc);
-    const marks = [...incoming.cells].filter(([key]) => key.startsWith(STATUS_PREFIX));
+    const marks = [...incoming.cells].filter(([key]) => inBackup(key));
     doc = revive(doc, incoming.gone);
     absorb({ ...incoming, cells: new Map(marks) });
     save();
