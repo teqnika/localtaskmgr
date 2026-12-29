@@ -1,6 +1,6 @@
 // 旧版からの更新、自動書き出し、下書き、画面下の通知。`--from 1.1.0` で更新元を選ぶ(既定は 1.0)
 const fs = require('fs');
-const { FILE, VERSION, oldVersion, setFrom, main } = require('../lib/support');
+const { FILE, VERSION, oldVersion, setFrom, main, filterBy, filteredBy } = require('../lib/support');
 const { mk, pack, byId, start } = require('../lib/harness');
 const KEY = 'local-todo:data';
 
@@ -29,12 +29,12 @@ main(async () => {
     await edit(p, 'A', (f) => f.locator('textarea').fill('メモ\n2行 <b>')); await setDone(row(p, 'B'), true); await settle(p);
     const stale = { ls: await lsAll(p) }; await shut(p); stale.doc = (await idb(c, {})).doc; p = await open(c);
     await btn(row(p, '消す'), '削除').click(); await delCat(p, '廃止'); await btn(row(p, '戻す'), '削除').click(); await p.click('#undo-button');
-    await p.selectOption('#sort', 'due'); await p.selectOption('#category-filter', { label: '急ぎ' }); await p.locator('input[name=filter][value=open]').check({ force: true });
+    await p.selectOption('#sort', 'due'); await filterBy(p, '急ぎ'); await p.locator('input[name=filter][value=open]').check({ force: true });
     await fillAdd(p, '#add-title', '追加途中'); await fillAdd(p, '#add-due', '2027-05-06'); await inAdd(p, () => pick(p.locator('#add-categories'), '自宅', true));
     await openEdit(btn(row(p, 'A'), '編集')); await form(p, 'A').locator('textarea').fill('編集途中'); await pick(form(p, 'A'), '自宅', true); await pick(form(p, 'A'), '仕事', false); await p.waitForTimeout(600);
     const before = await state(p), ls = await lsAll(p); await shut(p); return { before, ls, stale };
   };
-  const look = async (p) => [await state(p), await p.inputValue('#sort'), await p.locator('#category-filter option:checked').textContent(), await p.locator('input[name=filter]:checked').getAttribute('value'), await p.inputValue('#add-title'), await p.inputValue('#add-due'), await picked(p.locator('#add-categories')), await form(p, 'A').locator('textarea').inputValue().catch(() => null), await picked(form(p, 'A')).catch(() => null)];
+  const look = async (p) => [await state(p), await p.inputValue('#sort'), (await filteredBy(p)).join(), await p.locator('input[name=filter]:checked').getAttribute('value'), await p.inputValue('#add-title'), await p.inputValue('#add-due'), await picked(p.locator('#add-categories')), await form(p, 'A').locator('textarea').inputValue().catch(() => null), await picked(form(p, 'A')).catch(() => null)];
   const expected = (before) => [before, 'due', '急ぎ', 'open', '追加途中', '2027-05-06', ['自宅'], '編集途中', ['自宅', '急ぎ']];
 
   await run(`${from} からの更新`, async (ctx) => {

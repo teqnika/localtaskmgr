@@ -1,6 +1,6 @@
 // 基本操作、カテゴリ、下書き、複数のタブ、JSON、大量のデータ、保存先の消失・故障・繰り返しの開き直し
 const fs = require('fs'), path = require('path');
-const { TMP, chromium, main } = require('../lib/support');
+const { TMP, chromium, main, filterBy, filteredBy } = require('../lib/support');
 const { mk, old, pack, byId, start } = require('../lib/harness');
 const KEY = 'local-todo:data', CYCLES = 40;
 
@@ -32,11 +32,11 @@ main(async () => {
     await reload(p); let d = await dump(p); eq('複数設定の保持', tagsOf(d), Object.assign({}, ...d.todos.map((t) => ({ [t.title]: { X: ['仕事', '急ぎ'], Y: ['家'], Z: [] }[t.title] }))));
     eq('既定の色は別々', new Set(d.categories.map((x) => x.color)).size, 3);
     await edit(p, 'Y', async (f) => { await pick(f, '仕事', true); await pick(f, '家', false); await pick(f, '急ぎ', true); }); await reload(p); eq('編集で付け外し', tagsOf(await dump(p)).Y, ['仕事', '急ぎ']);
-    const filt = async (l) => { await p.selectOption('#category-filter', { label: l }); return titles(p); };
+    const filt = async (l) => { await filterBy(p, ...(l === 'すべて' ? [] : [l])); return titles(p); };
     eq('絞り込み', [await filt('仕事'), await filt('家'), await filt('カテゴリなし'), await filt('すべて')], [['X', 'Y'], [], ['Z'], ['X', 'Y', 'Z']]);
     await filt('急ぎ'); await editCat(p, '仕事', { name: '業務', color: 'pink' }); await reload(p); d = await dump(p);
     eq('名前・色変更の保持と割り当て維持', [catState(d)[0], tagsOf(d).X, await row(p, 'X').locator('.tag', { hasText: '業務' }).getAttribute('data-color')], ['業務:pink', ['業務', '急ぎ'], 'pink']);
-    eq('絞り込みの保持', [await titles(p), await p.locator('#category-filter option:checked').textContent()], [['X', 'Y'], '急ぎ']);
+    eq('絞り込みの保持', [await titles(p), await filteredBy(p)], [['X', 'Y'], ['急ぎ']]);
     await manage(p); await openEdit(btn(cat(p, '家'), '編集')); const f = p.locator('#category-list form'); await f.locator('input[type=text]').fill('業務'); await btn(f, '保存').click();
     eq('名前変更で重複を拒否', [(await f.locator('.error').textContent()).includes('既に'), catState(await dump(p))[1].split(':')[0]], [true, '家']); await btn(f, 'キャンセル').click();
     const b4 = await dump(p); await delCat(p, '急ぎ'); d = await dump(p);
@@ -227,7 +227,7 @@ main(async () => {
     let c = await ctx(vp), p = await open(c, { ls: { [KEY]: pack(many, cats) } }); eq('500件表示', (await titles(p)).length, 500);
     const time = async (n, fn, max = 2000) => { const t = Date.now(); await fn(); const ms = Date.now() - t; console.log(`INFO ${n}: ${ms}ms`); eq(`${n} ${max}ms 未満`, ms < max, true); };
     await time('500件で追加', () => add(p, 'X')); await time('500件で検索', () => p.fill('#search', '項目499')); eq('検索結果', await titles(p), ['項目499']); await p.fill('#search', '');
-    await time('500件でカテゴリ絞り込み', () => p.selectOption('#category-filter', 'id:k3')); eq('絞り込み結果', (await titles(p)).length, 50); await p.selectOption('#category-filter', 'all');
+    await time('500件でカテゴリ絞り込み', () => p.locator('#category-filter input[value="id:k3"]').check()); eq('絞り込み結果', (await titles(p)).length, 50); await filterBy(p);
     await time('500件で完了', () => setDone(p.locator('#list > li[data-id=n499]'), true)); await time('101件を一括削除', () => p.click('#clear-done')); await time('一括で元に戻す', () => p.click('#undo-button')); await time('500件で色変更', () => editCat(p, 'カテゴリ3', { color: 'pink' }));
     await time('500件で再読み込み', () => reload(p), 5000); eq('再読み込み後の件数', (await titles(p)).length, 501); eq('500件 横はみ出し', await overflow(p), 0);
     const long = 'W'.repeat(3000); c = await ctx(vp); p = await open(c); await addCat(p, long); await add(p, long, [long]); eq('3000文字 一覧', await overflow(p), 0); await openEdit(btn(p.locator('#list > li'), '編集')); await openEdit(btn(p.locator('#category-list > li'), '編集')); eq('3000文字 編集中', await overflow(p), 0);
