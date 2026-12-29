@@ -154,7 +154,8 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .segments input:checked + span { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .segments input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
+#list-heading { margin-bottom: 8px; }
+.list-foot { display: flex; justify-content: flex-end; margin-top: 16px; }
 .message { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
 #message { min-height: 1.6em; margin-bottom: 8px; }
 .list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
@@ -364,13 +365,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     </details>
 
     <section aria-labelledby="list-heading">
-      <div class="list-head">
-        <h2 id="list-heading" tabindex="-1">一覧</h2>
-        <button type="button" id="clear-done"></button>
-      </div>
+      <h2 id="list-heading" tabindex="-1">一覧</h2>
       <p id="message" class="message" role="status"></p>
       <ul id="list" class="list" aria-labelledby="list-heading"></ul>
       <p id="empty" class="empty" hidden></p>
+      <div class="list-foot"><button type="button" id="clear-done"></button></div>
     </section>
 
     <section class="backup" aria-labelledby="backup-heading">
@@ -418,7 +417,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 'use strict';
 (() => {
   const APP_VERSION = '1.7.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '1a662aa';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_COMMIT = '';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -2790,7 +2789,12 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     renderUndo();
     heading.focus({ preventScroll: true });
   });
-  $('clear-done').addEventListener('click', () => {
+  $('clear-done').addEventListener('click', (e) => {
+    // 一番下の行が消えると、このボタンが同じ場所に上がってくる。行のボタンを続けて押した2回目では削除しない
+    if (e.detail > 1 || (e.detail > 0 && spot && performance.now() < spot.until && inside(spot.rect, e.clientX, e.clientY))) {
+      say('行が動いたため、一括削除はしていません。');
+      return;
+    }
     removeTodos((t) => t.done);
     if (undoStack.length) $('undo-button').focus();
   });
