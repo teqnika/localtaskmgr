@@ -223,6 +223,7 @@ button.tag:hover { border-color: var(--tag-text); text-decoration: underline; }
 
 .backup { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
 .backup p { font-size: .875rem; color: var(--muted); margin: 2px 0 10px; }
+.backup #usage-warning { color: var(--danger); font-weight: 700; }
 .backup div { display: flex; flex-wrap: wrap; gap: 8px; }
 .backup label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .backup label input { flex: none; width: 20px; height: 20px; margin: 0; cursor: pointer; }
@@ -391,6 +392,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       <label><input type="checkbox" id="update-check" checked>新しい版を自動で確認する(1日1回)</label>
       <p>確認のとき、GitHub から版番号だけを受け取ります。IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。</p>
     </section>
+
+    <section class="backup" aria-labelledby="usage-heading">
+      <h2 id="usage-heading">保存データの使用量</h2>
+      <p id="usage-local">localStorage: 確認しています</p>
+      <p id="usage-db">IndexedDB: 確認しています</p>
+      <p id="usage-warning" role="status"></p>
+    </section>
   </main>
 
   <footer>© 2026 3x4and2 ・ <span id="app-version"></span> ・ <a href="https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">最新版を確認</a> ・ <a href="https://github.com/teqnika/localtaskmgr" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
@@ -420,8 +428,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.9.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '848c417';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.10.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '474ff02';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -1461,6 +1469,67 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (unsaved && !retryTimer) retryTimer = setTimeout(() => { retryTimer = 0; persist(); }, RETRY_DELAY);
     if (unsaved) window.addEventListener('beforeunload', onBeforeUnload);
     else window.removeEventListener('beforeunload', onBeforeUnload);
+    scheduleUsage();
+  }
+
+  // ---- 使用量の表示 ----
+
+  // Chromium の localStorage の上限は、日本語でも英数字でも、キーと値を合わせて約524万文字(実測)。1文字を1バイトと数える
+  const LOCAL_LIMIT = 5 * 1024 * 1024;
+  const LOCAL_WARN = LOCAL_LIMIT * 0.8;
+  const USAGE_DELAY = 500;        // 続けて保存する間は、数え直さない
+  let usageTimer = 0;
+
+  function scheduleUsage() {
+    clearTimeout(usageTimer);
+    usageTimer = setTimeout(showUsage, USAGE_DELAY);
+  }
+
+  function sizeText(bytes) {
+    if (bytes > 0 && bytes < 1024) return '1 KB 未満';
+    const kb = Math.round(bytes / 1024);
+    return kb < 1024 ? `約 ${kb} KB` : `約 ${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  // file:// では、ほかの HTML ファイルと保存先と上限を共有することがあるため、合計も数える。使えなければ null
+  function measureLocal() {
+    try {
+      let own = 0;
+      let total = 0;
+      for (const key of Object.keys(localStorage)) {
+        const size = key.length + (localStorage.getItem(key)?.length ?? 0);
+        total += size;
+        if (key.startsWith(LEGACY_PREFIX)) own += size;
+      }
+      return { own, total };
+    } catch {
+      return null;
+    }
+  }
+
+  async function measureDb() {
+    if (dbFailed) return '使えないため、表示できません';
+    try {
+      const { usage, usageDetails } = await navigator.storage.estimate();
+      const only = usageDetails?.indexedDB;
+      const bytes = only ?? usage;
+      if (!Number.isFinite(bytes)) return '取得できません';
+      return `${sizeText(bytes)}(ブラウザによる${only === undefined ? '、ほかの保存領域も含む' : ''}概算。ほかの HTML ファイルの分を含むことがあります)`;
+    } catch {
+      return '取得できません';
+    }
+  }
+
+  async function showUsage() {
+    // 同じ文を入れ直して、読み上げソフトに繰り返し読ませない
+    const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+    const local = measureLocal();
+    const shared = local && local.total > local.own ? `ほかの HTML ファイルの分を含めると${sizeText(local.total)}。` : '';
+    set('usage-local', `localStorage: ${local ? `${sizeText(local.own)}(${shared}上限の目安 約 5 MB)` : '使えないため、表示できません'}`);
+    set('usage-warning', local && local.total > LOCAL_WARN
+      ? `注意: localStorage の使用量が、上限の目安の80%を超えています。上限に達すると、localStorage に保存できなくなります。${local.own * 2 < local.total ? 'ほかの HTML ファイルのデータが大半を占めています。念のため、JSON に書き出してください。' : 'JSON に書き出してから、不要な TODO を削除してください。'}`
+      : '');
+    set('usage-db', `IndexedDB: ${await measureDb()}`);
   }
 
   function commit(change) {
@@ -3039,6 +3108,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   window.addEventListener('storage', (e) => {
     if (e.key === DATA_KEY) receive(e.newValue);
+    scheduleUsage();
   });
   channel?.addEventListener('message', (e) => receive(e.data));
 
