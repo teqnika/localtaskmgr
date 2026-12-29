@@ -124,7 +124,7 @@ main(async () => {
     const b = await li('家').locator('.tag').boundingBox(); await p.mouse.move(b.x + 1, b.y + b.height / 2); await p.mouse.down(); await p.mouse.move(b.x + b.width + 30, b.y + b.height / 2, { steps: 5 }); await p.mouse.up();
     eq('カテゴリ名をドラッグで選択したときは開かない', [(await p.evaluate(() => getSelection().toString())).length > 0, await p.locator('#category-list form').count()], [true, 0]);
     await p.evaluate(() => getSelection().removeAllRanges());
-    await p.locator('#category-name').focus(); await p.keyboard.press('Tab'); await p.keyboard.press('Tab');
+    await p.locator('#category-name').focus(); for (let i = 0; i < 4; i++) await p.keyboard.press('Tab');   // 「追加」「上へ」「下へ」「編集」
     const first = await active(p); const shown = await visible(p.locator(':focus')), rung = await ring(p);
     await p.keyboard.press('Enter');
     eq('Tab で「編集」ボタンが現れ(opacity 1)、:focus-visible の枠が出て、Enter で開く', [first, shown, ...rung, await li('仕事').locator('form').count()], ['カテゴリを編集: 仕事', true, true, true, 1]);
