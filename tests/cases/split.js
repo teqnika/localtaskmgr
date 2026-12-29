@@ -49,7 +49,7 @@ main(async () => {
     await p.keyboard.press('Tab'); await p.keyboard.press('n'); eq('開いている間は、ボタンの上で n を押しても追加の画面が開かない', await p.evaluate(() => document.querySelector('#add-dialog').open), false);
     await p.keyboard.press('Tab'); await p.keyboard.press('Enter');
     eq('キーボードだけで分割でき、フォーカスが「分割」ボタンに戻る', [await titles(p), await focused(p)], [['n1', 'n2', '元'], '分割: 元']);
-    await button(p, 'n1').click(); await p.fill('#split-lines', 'x'); await p.evaluate(() => { document.dispatchEvent(new CompositionEvent('compositionstart')); document.querySelector('#split-form').requestSubmit(); });
+    await button(p, '元').click(); await p.fill('#split-lines', 'x'); await p.evaluate(() => { document.dispatchEvent(new CompositionEvent('compositionstart')); document.querySelector('#split-form').requestSubmit(); });
     eq('変換中は送信しない', [await isOpen(p), (await titles(p)).length], [true, 3]);
     await p.evaluate(() => document.dispatchEvent(new CompositionEvent('compositionend')));
   });
