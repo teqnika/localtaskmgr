@@ -204,6 +204,8 @@ button.tag:hover { border-color: var(--tag-text); text-decoration: underline; }
   display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 6px 12px 6px 10px; cursor: pointer;
   color: var(--tag-text); background: var(--tag-bg); border: 1px solid var(--tag-text); border-radius: 4px;
 }
+.option:not([data-color]) { color: var(--text); background: var(--surface); border: 1px solid var(--control); }
+.option:not([data-color]) input { accent-color: var(--accent); }
 .option input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--tag-text); cursor: pointer; }
 .option span { min-width: 0; overflow-wrap: anywhere; }
 .hint { font-size: .875rem; color: var(--muted); }
@@ -251,7 +253,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 .undo button { flex: none; }
 
 @media (min-width: 600px) {
-  .tools { grid-template-columns: minmax(0, 1fr) 180px 180px; }
+  .tools { grid-template-columns: minmax(0, 1fr) 180px; }
   .tools fieldset { grid-column: 1 / -1; }
   .view { grid-template-columns: auto minmax(0, 1fr) auto; }
   .content { grid-column: auto; order: 0; }
@@ -339,14 +341,18 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       </fieldset>
       <label class="field"><span>検索(タイトルとメモ)</span>
         <input type="search" id="search" autocomplete="off"></label>
-      <label class="field"><span>カテゴリで絞り込み</span>
-        <select id="category-filter" autocomplete="off"></select></label>
       <label class="field"><span>並び順</span>
         <select id="sort" autocomplete="off">
           <option value="created">追加順(新しい順)</option>
           <option value="due" selected>期限順</option>
           <option value="priority">優先度順</option>
         </select></label>
+      <fieldset id="category-filter" class="picker" hidden>
+        <legend>カテゴリで絞り込み(選んだどれかに一致)</legend>
+        <div id="category-filter-options" class="options">
+          <button type="button" id="category-filter-clear">すべて外す</button>
+        </div>
+      </fieldset>
     </section>
 
     <details id="categories" class="categories">
@@ -414,8 +420,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.8.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = 'e1566fc';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.9.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '848c417';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
@@ -454,7 +460,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   let todos = [];
   let categories = [];            // { id, name, color }。TODO は categories に ID の配列を持つ(配列は書き換えず差し替える)
-  let settings = { filter: 'all', sort: 'due', category: 'all' }; // category は all / none / id:<カテゴリ ID>
+  let settings = { filter: 'all', sort: 'due', category: 'all' }; // category は all か、none(カテゴリなし)と id:<カテゴリ ID> を改行でつないだもの
   let ready = false;              // 保存先を読み終え、操作できる状態になった
   const drafts = new Map();       // 下書きのキー -> { read, reset, form, dismiss, erased, shown, dirty, touched }。shown はこのタブが最後に保存・復元した内容(JSON)、
                                   // touched はこのタブで入力したか(復元しただけなら false)、reset は常設のフォーム(追加欄)だけが持つ。
@@ -935,9 +941,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       doc = { ...doc, cells };
       needsSave = true;
     }
-    if (settings.category.startsWith('id:') && !categories.some((c) => settings.category === `id:${c.id}`)) {
-      settings.category = 'all';
-      setCell('settings:category', 'all');
+    // なくなったカテゴリを絞り込みから外す
+    const category = joinCategoryFilter(categoryFilter());
+    if (settings.category !== category) {
+      settings.category = category;
+      setCell('settings:category', category);
       needsSave = true;
     }
   }
@@ -1657,6 +1665,18 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     save();
   }
 
+  // カテゴリの絞り込みで選んでいるもの('none' と 'id:<カテゴリ ID>')。空なら絞り込まない。
+  // 1つだけなら 1.6.0 以前と同じ値になる。複数の値は、旧版ではないカテゴリとみなされ「すべて」に戻る(none を後に置き、必ず id: で始める)
+  const categoryFilter = () => settings.category.split(/\n(?=id:|none$)/)
+    .filter((key) => key === 'none' || categories.some((c) => key === `id:${c.id}`));
+  const joinCategoryFilter = (keys) => [...keys].sort((a, b) => (a === 'none') - (b === 'none')).join('\n') || 'all';
+
+  function setCategoryFilter(keys) {
+    settings.category = joinCategoryFilter(keys);
+    saveSettings();
+    render();
+  }
+
   // ---- 通知 ----
 
   function el(tag, props, ...children) {
@@ -1744,14 +1764,14 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function visibleTodos() {
     const words = normalize($('search').value).split(/\s+/).filter(Boolean);
     const today = dateString(new Date());
+    const chosen = categoryFilter();
     const matches = (t) => {
       if (settings.filter === 'open' && t.done) return false;
       if (settings.filter === 'done' && !t.done) return false;
       if (settings.filter === 'status-open' && t.status !== 'open') return false;
       if (settings.filter === 'inprogress' && t.status !== 'inprogress') return false;
       if (settings.filter === 'overdue' && !isOverdue(t, today)) return false;
-      if (settings.category === 'none' && t.categories.length) return false;
-      if (settings.category.startsWith('id:') && !t.categories.includes(settings.category.slice(3))) return false;
+      if (chosen.length && !chosen.some((key) => (key === 'none' ? !t.categories.length : t.categories.includes(key.slice(3))))) return false;
       const text = normalize(`${t.title}\n${t.memo}`);
       return words.every((w) => text.includes(w));
     };
@@ -2210,11 +2230,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     tag.dataset.color = c.color;
     tag.dataset.category = c.id;
     tag.setAttribute('aria-label', `カテゴリ ${c.name} で絞り込む`);
-    tag.addEventListener('click', () => {
-      settings.category = `id:${c.id}`;
-      saveSettings();
-      render();
-    });
+    tag.addEventListener('click', () => setCategoryFilter([`id:${c.id}`]));
     return tag;
   }
 
@@ -2222,7 +2238,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const input = el('input', { type, autocomplete: 'off' });
     const name = el('span', { textContent: label });
     const node = el('label', { className: 'option' }, input, name);
-    node.dataset.color = color;
+    if (color) node.dataset.color = color;
     return { node, input, name };
   }
 
@@ -2273,19 +2289,43 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   const addPicker = createPicker();
   $('add-categories').append(addPicker.node);
 
+  // 絞り込みのチェックボックス。「カテゴリなし」と「すべて外す」は、カテゴリの後に置く
+  const filterOptions = new Map();
+  function createFilterOption(key, label, color) {
+    const option = createOption('checkbox', label, color);
+    option.input.value = key;
+    option.input.addEventListener('change', () => {
+      const others = categoryFilter().filter((k) => k !== key);
+      setCategoryFilter(option.input.checked ? [...others, key] : others);
+    });
+    return option;
+  }
+  const noCategoryOption = createFilterOption('none', 'カテゴリなし');
+  $('category-filter-clear').before(noCategoryOption.node);
+  $('category-filter-clear').addEventListener('click', () => {
+    setCategoryFilter([]);
+    $('category-filter').querySelector('input').focus({ preventScroll: true }); // ボタンは押せなくなる
+  });
+
+  function renderCategoryFilter() {
+    const chosen = categoryFilter();
+    syncCategoryNodes($('category-filter-options'), filterOptions, (c) => createFilterOption(`id:${c.id}`, c.name, c.color), (item, c) => {
+      item.name.textContent = c.name;
+      item.node.dataset.color = c.color;
+      item.input.checked = chosen.includes(item.input.value);
+    }, noCategoryOption.input);
+    noCategoryOption.input.checked = chosen.includes('none');
+    $('category-filter-clear').disabled = chosen.length === 0;
+    $('category-filter').hidden = categories.length === 0;
+  }
+
   function renderCategories() {
     const before = addPicker.value().length;
     addPicker.update();
     // 復元しただけの下書きは、他のタブの新しい内容を上書きしないよう保存し直さない
     if (addPicker.value().length !== before && drafts.get(ADD_DRAFT_KEY)?.touched) touchDraft(ADD_DRAFT_KEY);
 
-    const filter = $('category-filter');
-    const options = [['all', 'すべて'], ['none', 'カテゴリなし'], ...categories.map((c) => [`id:${c.id}`, c.name])];
-    const shown = [...filter.options];
-    if (shown.length !== options.length || shown.some((o, i) => o.value !== options[i][0] || o.textContent !== options[i][1])) {
-      filter.replaceChildren(...options.map(([value, textContent]) => el('option', { value, textContent })));
-    }
-    filter.value = settings.category;
+    renderCategoryFilter();
 
     for (const [id, row] of categoryRows) {
       if (row.form && !categories.some((c) => c.id === id)) {
@@ -2412,7 +2452,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     let removed = null;
     let index = -1;
     let assigned = [];
-    const wasFiltered = settings.category === `id:${id}`;
+    const wasFiltered = categoryFilter().includes(`id:${id}`);
     commit(() => {
       index = categories.findIndex((c) => c.id === id);
       if (index < 0) return;
@@ -2437,7 +2477,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         ($('categories').open && row ? row.editButton : $('categories-summary')).focus();
       },
     });
-    if (wasFiltered) say('カテゴリの絞り込みを「すべて」に戻しました。');
+    if (wasFiltered) say(categoryFilter().length ? '削除したカテゴリを絞り込みから外しました。' : 'カテゴリの絞り込みがなくなり、すべてのカテゴリを表示します。');
     $('undo-button').focus();
   }
 
@@ -2971,11 +3011,6 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
   $('sort').addEventListener('change', (e) => {
     settings.sort = e.target.value;
-    saveSettings();
-    render();
-  });
-  $('category-filter').addEventListener('change', (e) => {
-    settings.category = e.target.value;
     saveSettings();
     render();
   });

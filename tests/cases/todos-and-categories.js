@@ -2,7 +2,7 @@
 // `--stress 50` を付けて直接実行すると、file:// で保存と開き直しを繰り返し、消失の回数だけを調べる
 const fs = require('fs');
 const path = require('path');
-const { FILE, HTTP, VERSION, TMP, chromium, launch, serve, fileUrl, tempDir, shot, oldVersion, ok, main, openAdd, inAdd, fillAdd, submitAdd, openEdit } = require('../lib/support');
+const { FILE, HTTP, VERSION, TMP, chromium, launch, serve, fileUrl, tempDir, shot, oldVersion, ok, main, openAdd, inAdd, fillAdd, submitAdd, openEdit, filterBy, filteredBy } = require('../lib/support');
 let URL_ = fileUrl(FILE);
 // 公開版 1.0(版番号の記録なし)。実際に動かしてデータを作り、新しい版で開く
 const PUBLISHED_FILE = oldVersion('1.0');
@@ -410,12 +410,11 @@ main(async () => {
   ok('複数カテゴリを再読み込み後も保持', await tags(p, '複数') === '仕事,家,<b>x</b>');
   await openEdit(p.locator('[aria-label="編集: 旧データ"]')); await p.locator('.edit').getByLabel('家').check(); await p.press('.edit input[type=text]', 'Enter');
   ok('編集で設定', await tags(p, '旧データ') === '家');
-  const catFilter = '#category-filter';
-  await p.selectOption(catFilter, { label: '仕事' }); ok('カテゴリで絞り込み', (await titles(p)).join() === '複数');
+  await filterBy(p, '仕事'); ok('カテゴリで絞り込み', (await titles(p)).join() === '複数');
   await p.reload(); ok('カテゴリの絞り込みを保持', (await titles(p)).join() === '複数');
   await add(p, '無所属'); ok('絞り込み外の追加を知らせる', (await p.textContent('#message')).includes('表示されません'));
-  await p.selectOption(catFilter, 'none'); ok('カテゴリなしで絞り込み', (await titles(p)).join() === '無所属');
-  await p.selectOption(catFilter, { label: '家' }); await p.fill('#search', '旧'); ok('検索と併用', (await titles(p)).join() === '旧データ'); await p.fill('#search', '');
+  await filterBy(p, 'カテゴリなし'); ok('カテゴリなしで絞り込み', (await titles(p)).join() === '無所属');
+  await filterBy(p, '家'); await p.fill('#search', '旧'); ok('検索と併用', (await titles(p)).join() === '旧データ'); await p.fill('#search', '');
 
   await manage(p);
   await editCat(p, '家'); await p.fill(cf + ' input[type=text]', '仕事'); await p.press(cf + ' input[type=text]', 'Enter');
@@ -432,7 +431,7 @@ main(async () => {
   await manage(p);
   const snap = JSON.stringify(await store(p));
   await p.click('[aria-label="カテゴリを削除: 自宅"]');
-  ok('削除したカテゴリだけを外し、絞り込みを「すべて」に戻す', await tags(p, '複数') === '仕事,<b>x</b>' && await tags(p, '旧データ') === '' && (await titles(p)).length === 3 && await p.inputValue(catFilter) === 'all');
+  ok('削除したカテゴリだけを外し、絞り込みを「すべて」に戻す', await tags(p, '複数') === '仕事,<b>x</b>' && await tags(p, '旧データ') === '' && (await titles(p)).length === 3 && (await filteredBy(p)).length === 0);
   await p.keyboard.press('Enter');
   ok('カテゴリ・色・割り当てを元に戻す', JSON.stringify(await store(p)) === snap);
 
@@ -473,7 +472,7 @@ main(async () => {
     'local-todo:draft:edit:a': '{"categoriesAdded":["y","z"],"categoriesRemoved":["x"]}',
     'local-todo:settings': '{"filter":"open","sort":"due","category":"id:z"}',
   } });
-  ok('旧版の設定を引き継ぐ', await p.isChecked('input[value=open]') && await p.inputValue('#sort') === 'due' && await p.inputValue('#category-filter') === 'id:z');
+  ok('旧版の設定を引き継ぐ', await p.isChecked('input[value=open]') && await p.inputValue('#sort') === 'due' && (await filteredBy(p)).join() === 'Z');
   ok('下書きの消えたカテゴリだけを外す', await picked('#add-categories') === 'Z' && await picked('.edit') === 'Z');
   await p.press('.edit input[type=text]', 'Enter'); ok('下書きのカテゴリを保存', await tags(p, '元') === 'Z');
 
