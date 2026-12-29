@@ -1,10 +1,18 @@
 // 確認をまとめて実行する。使い方は README.md
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
+const { group, annotate, summarize } = require('./lib/actions');
 
 const CASES = fs.readdirSync(path.join(__dirname, 'cases')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).sort();
 const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], ['--from', '1.2.0'], ['--from', '1.2.1'], ['--from', '1.3.0'], ['--from', '1.4.0'], ['--from', '1.5.0'], ['--from', '1.5.1'], ['--from', '1.5.2'], ['--from', '1.5.3'], ['--from', '1.6.0'], ['--from', '1.6.1'], ['--from', '1.8.0'], ['--from', '1.9.0'], ['--from', '1.10.0']] };   // 引数を変えて複数回実行するもの
 const TIME_LIMIT = 20 * 60 * 1000;
+
+// 確認する内容の説明。各ファイルの先頭のコメントの最初の文を使う
+const about = (name) => {
+  const lines = fs.readFileSync(path.join(__dirname, 'cases', `${name}.js`), 'utf8').split(/\r?\n/);
+  const end = lines.findIndex((l) => !l.startsWith('//'));
+  return lines.slice(0, end).map((l) => l.slice(2).trim()).join('').split('。')[0];
+};
 
 const USAGE = `使い方: node run.js [名前 ...] [--http] [--jobs 数] [--verbose] [--list] [--shard 番号/組数]\n名前: ${CASES.join(' ')}`;
 const options = { http: false, verbose: false, jobs: 4, list: false, shard: null };
@@ -87,16 +95,22 @@ function runCase({ name, args }, index) {
       const seconds = Math.round((Date.now() - startedAt) / 1000);
       const bad = failed.length > 0 || broken !== '';
       console.log(`${bad ? 'FAIL' : 'OK  '} ${label}: 成功 ${passed} / 失敗 ${failed.length} / 既知の失敗 ${known.length}${broken && ` / ${broken}`}(${seconds}秒)`);
-      if (options.verbose || !result || mismatch) console.log(text.trimEnd().replace(/^/gm, '     '));
+      console.log(`     内容: ${about(name)}`);
+      const details = [];
+      if (options.verbose || !result || mismatch) details.push(...text.trimEnd().split('\n'));
       else if (bad || known.length) {
         // 失敗した項目と、その下の字下げされた詳細だけを出す
         let show = false;
         for (const line of text.split('\n')) {
           if (!/^\s/.test(line)) show = /^(FAIL|既知)/.test(line);
-          if (show && line) console.log(`     ${line}`);
+          if (show && line) details.push(line);
         }
       }
-      resolve({ label, passed, failed: failed.length, known, fixed, broken: broken !== '' });
+      for (const line of details) console.log(`     ${line}`);
+      if (!options.verbose && result && !mismatch) group(`${label} の確認項目`, text);
+      const outcome = { label, about: about(name), passed, failed: failed.length, known, fixed, broken, seconds, details: details.join('\n') };
+      if (bad) annotate(outcome);
+      resolve(outcome);
     });
   });
 }
@@ -125,5 +139,6 @@ function runCase({ name, args }, index) {
   console.log(`\n${options.http ? 'http' : 'file://'} 合計: 成功 ${sum('passed')} / 失敗 ${sum('failed')} / 既知の失敗 ${known.length}${broken.length ? ` / 最後まで実行できなかったもの ${broken.length}` : ''}`);
   for (const name of known) console.log(`既知の失敗: ${name}`);
   for (const name of fixed) console.log(`既知の失敗が直っています。lib/support.js の KNOWN から外し、Issue を閉じてください: ${name}`);
+  summarize({ shard: options.shard, results, known, fixed });
   process.exitCode = sum('failed') || broken.length ? 1 : 0;
 })();
