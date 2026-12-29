@@ -4,14 +4,15 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const { group, annotate, summarize } = require('./lib/actions');
 
 const CASES = fs.readdirSync(path.join(__dirname, 'cases')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).sort();
-const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], ['--from', '1.2.0'], ['--from', '1.2.1'], ['--from', '1.3.0'], ['--from', '1.4.0'], ['--from', '1.5.0'], ['--from', '1.5.1'], ['--from', '1.5.2'], ['--from', '1.5.3'], ['--from', '1.6.0']] };   // 引数を変えて複数回実行するもの
+const VARIANTS = { 'update-from-old': [['--from', '1.0'], ['--from', '1.1.0'], ['--from', '1.2.0'], ['--from', '1.2.1'], ['--from', '1.3.0'], ['--from', '1.4.0'], ['--from', '1.5.0'], ['--from', '1.5.1'], ['--from', '1.5.2'], ['--from', '1.5.3'], ['--from', '1.6.0'], ['--from', '1.6.1']] };   // 引数を変えて複数回実行するもの
+const TIME_LIMIT = 20 * 60 * 1000;
+
 // 確認する内容の説明。各ファイルの先頭のコメントの最初の文を使う
 const about = (name) => {
   const lines = fs.readFileSync(path.join(__dirname, 'cases', `${name}.js`), 'utf8').split(/\r?\n/);
   const end = lines.findIndex((l) => !l.startsWith('//'));
   return lines.slice(0, end).map((l) => l.slice(2).trim()).join('').split('。')[0];
 };
-const TIME_LIMIT = 20 * 60 * 1000;
 
 const USAGE = `使い方: node run.js [名前 ...] [--http] [--jobs 数] [--verbose] [--list] [--shard 番号/組数]\n名前: ${CASES.join(' ')}`;
 const options = { http: false, verbose: false, jobs: 4, list: false, shard: null };

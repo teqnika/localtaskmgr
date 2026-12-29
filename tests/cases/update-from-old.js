@@ -36,10 +36,10 @@ main(async () => {
   const look = async (p) => [await state(p), await p.inputValue('#sort'), await p.locator('#category-filter option:checked').textContent(), await p.locator('input[name=filter]:checked').getAttribute('value'), await p.inputValue('#add-title'), await p.inputValue('#add-due'), await picked(p.locator('#add-categories')), await form(p, 'A').locator('textarea').inputValue().catch(() => null), await picked(form(p, 'A')).catch(() => null)];
   const expected = (before) => [before, 'due', '急ぎ', 'open', '追加途中', '2027-05-06', ['自宅'], '編集途中', ['自宅', '急ぎ']];
 
-  await run('1.0 からの更新', async (ctx) => {
+  await run(`${from} からの更新`, async (ctx) => {
     for (const loss of ['なし', 'localStorage 消去', 'IndexedDB 消去', 'localStorage が削除前', 'IndexedDB が削除前']) {
       const c = await ctx(); const got = await saved(c); const { before, ls: now, stale } = await make10(c);
-      if (loss === 'なし') eq('前提: 1.0 のデータ', [before[0].map((t) => t.title).sort(), before[1].map((x) => `${x.name}:${x.color}`).slice(0, 2), before[1].length], [['A', 'B', 'C', '戻す'], ['仕事:olive', '自宅:pink'], 3]);
+      if (loss === 'なし') eq(`前提: ${from} のデータ`, [before[0].map((t) => t.title).sort(), before[1].map((x) => `${x.name}:${x.color}`).slice(0, 2), before[1].length], [['A', 'B', 'C', '戻す'], ['仕事:olive', '自宅:pink'], 3]);
       let ls = now; if (loss === 'localStorage 消去') ls = {}; if (loss === 'localStorage が削除前') ls = stale.ls; if (loss === 'IndexedDB 消去') await idb(c, null);
       if (loss === 'IndexedDB が削除前') { await idb(c, null); await idb(c, { doc: stale.doc }); }
       install(FILE); let p = await open(c, { ls }); await settle(p); eq(`引き継ぎ・復活なし: ${loss}`, await look(p), expected(before));
@@ -55,13 +55,13 @@ main(async () => {
       await act[n](p); await p.waitForTimeout(wait); const post = await lsAll(p); await shut(p); install(FILE); p = await open(c, { ls: loss === 'なし' ? post : loss === 'localStorage 消去' ? {} : pre }); await settle(p); const first = await names(p); await shut(p); p = await open(c);
       const b = got[0] && body(got[0].text); eq(`同じ ID の片方: ${n} / ${wait}ms 後に閉じる / ${loss}`, [first, await names(p), b && [b[0].map((x) => x.title), b[1].map((x) => x.name)], got.length], [want[n], want[n], want[n], 1]);
     }
-    { const c = await ctx(); install(OLD); let p = await open(c); await importText(p, pack([mk('1'), mk('2')], [{ id: '1', name: 'カテゴリ', color: 'blue' }])); await delCat(p, 'カテゴリ'); await settle(p); await shut(p); p = await open(c); const lost = await names(p); await shut(p); install(FILE); p = await open(c); eq('1.0 で既に消えた後の更新でも起動し、変わらない', await names(p), lost); console.log('INFO 1.0 で開き直した時点の内容', JSON.stringify(lost)); }
+    { const c = await ctx(); install(OLD); let p = await open(c); await importText(p, pack([mk('1'), mk('2')], [{ id: '1', name: 'カテゴリ', color: 'blue' }])); await delCat(p, 'カテゴリ'); await settle(p); await shut(p); p = await open(c); const lost = await names(p); await shut(p); install(FILE); p = await open(c); eq('1.0 で既に消えた後の更新でも起動し、変わらない', await names(p), lost); console.log(`INFO ${from} で開き直した時点の内容`, JSON.stringify(lost)); }
     { const c = await ctx(); const got = await saved(c); install(OLD); const o = await open(c); await addCat(o, 'K'); await add(o, 'X', ['K']); await add(o, 'Y', ['K']); await settle(o); install(FILE); const p = await open(c); await settle(p);
       await btn(row(p, 'X'), '削除').click(); await add(p, 'P11', ['K']); await add(o, 'P10', ['K']); await settle(o); await btn(row(o, 'Y'), '削除').click(); await settle(o); await shut(p); await shut(o); const q = await open(c); eq('1.0 のタブが開いたままの更新', [await titles(q), got.length], [['P10', 'P11'], 1]); }
     { const c = await ctx(); const got = await saved(c); install(FILE); const p = await open(c, { ls: FIRST }); await settle(p); eq('カテゴリのない最初の版からの更新', [await titles(p), await p.inputValue('#add-title'), got.length, got[0] && body(got[0].text)[0].map((t) => t.title)], [['旧々'], '旧々下書き', 1, ['旧々']]); }
   });
 
-  await run('同じ ID の両方を 1.0 で削除', async (ctx) => {
+  await run(`同じ ID の両方を ${from} で削除`, async (ctx) => {
     for (const loss of ['なし', 'localStorage 消去', 'localStorage が削除前']) {
       const c = await ctx(); install(OLD); let p = await open(c); await importText(p, pack([mk('1'), mk('2')], [{ id: '1', name: 'カテゴリ', color: 'blue' }])); await settle(p); const pre = await lsAll(p);
       await delCat(p, 'カテゴリ'); await btn(row(p, 'T-1'), '削除').click(); await settle(p); const post = await lsAll(p); await shut(p); install(FILE); p = await open(c, { ls: loss === 'なし' ? post : loss === 'localStorage 消去' ? {} : pre }); await settle(p);
@@ -72,7 +72,7 @@ main(async () => {
   await run('自動書き出し', async (ctx) => {
     const seed10 = async (c) => { install(OLD); const p = await open(c); await addCat(p, 'K'); await add(p, 'X', ['K']); await add(p, 'Y'); await settle(p); const before = await state(p), ls = await lsAll(p); await shut(p); install(FILE); return { before, ls }; };
     { const c = await ctx(), got = await saved(c); install(FILE); let p = await open(c); await settle(p); await reload(p); eq('データなしでは出ない', [got.length, await upButton(p).count()], [0, 0]); await add(p, 'n'); await settle(p); await reload(p); await shut(p); p = await open(c); await settle(p); eq('新規利用で追加した後も出ない', [got.length, await upButton(p).count()], [0, 0]); }
-    { const c = await ctx(), got = await saved(c); install(OLD); let p = await open(c); await settle(p); await shut(p); install(FILE); p = await open(c); await settle(p); eq('1.0 を開いただけ(データなし)では出ない', got.length, 0); }
+    { const c = await ctx(), got = await saved(c); install(OLD); let p = await open(c); await settle(p); await shut(p); install(FILE); p = await open(c); await settle(p); eq(`${from} を開いただけ(データなし)では出ない`, got.length, 0); }
     { const c = await ctx(), got = await saved(c), { before } = await seed10(c); let p = await open(c); await settle(p); const said = await notice(p);
       eq('通知・ファイル名', [/更新前のデータ/.test(said), new RegExp(`^todo-backup-before-update-${VERSION.replaceAll('.', '\\.')}-\\d{4}-\\d\\d-\\d\\d-\\d{6}\\.json$`).test(got[0]?.name), await p.locator('.notice.info').count()], [true, true, 1]);
       await btn(row(p, 'X'), '削除').click(); await add(p, '更新後'); await delCat(p, 'K'); await upButton(p).click(); await settle(p); eq('変更後の再書き出しも更新前の内容', [got.length, body(got[1].text), body(got[0].text)], [2, before, before]);
