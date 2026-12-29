@@ -47,7 +47,7 @@ main(async () => {
   ok('一番上でもスクロールしない', y0 === 0 && await p.evaluate(() => scrollY) === 0 && await focused(p));
   await p.keyboard.type('nN'); ok('開いている間の n はふつうに入力できる', await p.inputValue('#add-title') === 'nN' && await p.locator('#add-dialog[open]').count() === 1);
   await p.fill('#add-title', '');
-  for (const [name, sel] of [['ボタン', '[aria-label="編集: TODO6"]'], ['状態のボタン', '.item .status'], ['「TODO を追加」ボタン', '#add-open'], ['リンク', '.item .title a'], ['ラジオボタン', 'input[name=filter][value=all]'], ['見出し(summary)', '#categories-summary']]) {
+  for (const [name, sel] of [['ボタン', '[aria-label="編集: TODO6"]'], ['状態のボタン', '.item .status'], ['「TODO を追加」ボタン', '#add-open'], ['リンク', '.item .title a'], ['ラジオボタン', 'input[name=filter][value=all]'], ['絞り込みのチェックボックス', '#category-filter input'], ['見出し(summary)', '#categories-summary']]) {
     await closeAdd(p); await p.focus(sel); await p.keyboard.press('n'); ok(`${name}にフォーカスがあるとき動く`, await focused(p) && await p.inputValue('#add-title') === '');
   }
   await closeAdd(p);
@@ -63,7 +63,7 @@ main(async () => {
   // ---- 動かない場合 ----
   await p.evaluate(() => { document.querySelector('#categories').open = true; const d = document.createElement('div'); d.contentEditable = 'true'; d.id = 'ce'; d.innerHTML = '<b id="in-ce">x</b>'; document.querySelector('.page').append(d); });
   // #add- で始まるものは、開いた入力画面の中の欄。開いている間は n で動かない
-  for (const sel of ['#search', '#category-name', '#add-due', '.edit input[type=text]', '.edit input[type=date]', '.edit textarea', '#ce', '#sort', '#category-filter', '#add-priority', '#add-categories input[type=checkbox]']) {
+  for (const sel of ['#search', '#category-name', '#add-due', '.edit input[type=text]', '.edit input[type=date]', '.edit textarea', '#ce', '#sort', '#add-priority', '#add-categories input[type=checkbox]']) {
     if (sel.startsWith('#add-')) await openAdd(p); else await closeAdd(p);
     await p.focus(sel); await p.keyboard.press('n'); ok(`${sel} では動かない`, !await focused(p) && await p.locator(sel).first().evaluate((e) => e === document.activeElement));
   }

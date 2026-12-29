@@ -1,7 +1,7 @@
 // 一覧の行の操作と並び順: カテゴリのタグで絞り込む(#30)、タイトルとカテゴリ名を押して編集する(#31)、長い URL の短い表示(#32)、
 // 並び順の初期値(#33)。旧版 1.1.0 と 1.2.1 で保存した並び順と、旧版のタブとの同時使用を含む
 const fs = require('fs'), path = require('path');
-const { FILE, launch, dirUrl, tempDir, oldVersion, eq, ok, main } = require('../lib/support');
+const { FILE, launch, dirUrl, tempDir, oldVersion, filterBy, filteredBy, eq, ok, main } = require('../lib/support');
 
 main(async () => {
   const dir = tempDir('rows');
@@ -35,19 +35,19 @@ main(async () => {
     const tag = (n) => p.getByRole('button', { name: `カテゴリ ${n} で絞り込む`, exact: true });
     eq('行のタグはボタンで、名前で絞り込むことが分かり、文字はカテゴリ名', [await tag('仕事').count(), await tag('家').count(), await row(p, 'a').locator('.tag').evaluate((e) => [e.tagName, e.textContent])], [2, 2, ['BUTTON', '仕事']]);
     await row(p, 'a').locator('.tag').click();
-    eq('マウスで押すとそのカテゴリだけになり、選択欄と保存値に反映する', [(await titles(p)).sort(), await p.inputValue('#category-filter'), await cell(p, 'settings:category')], [['a', 'ab'], 'id:k1', 'id:k1']);
+    eq('マウスで押すとそのカテゴリだけになり、チェックボックスと保存値に反映する', [(await titles(p)).sort(), await filteredBy(p), await cell(p, 'settings:category')], [['a', 'ab'], ['仕事'], 'id:k1']);
     await p.reload(); await p.waitForSelector('#main:not([hidden])');
-    eq('再読み込みしても保たれる', [(await titles(p)).sort(), await p.inputValue('#category-filter')], [['a', 'ab'], 'id:k1']);
-    await p.selectOption('#category-filter', 'all'); eq('解除は選択欄で行う', (await titles(p)).length, 4);
+    eq('再読み込みしても保たれる', [(await titles(p)).sort(), await filteredBy(p)], [['a', 'ab'], ['仕事']]);
+    await filterBy(p); eq('「すべて外す」で解除できる', (await titles(p)).length, 4);
     for (const key of ['Enter', 'Space']) {
-      await p.selectOption('#category-filter', 'all'); await row(p, 'b').locator('.tag').focus(); await p.keyboard.press(key);
-      eq(`キーボード(${key})でも絞り込める`, [(await titles(p)).sort(), await p.inputValue('#category-filter')], [['ab', 'b'], 'id:k2']);
+      await filterBy(p); await row(p, 'b').locator('.tag').focus(); await p.keyboard.press(key);
+      eq(`キーボード(${key})でも絞り込める`, [(await titles(p)).sort(), await filteredBy(p)], [['ab', 'b'], ['家']]);
     }
-    await p.selectOption('#category-filter', 'all');
+    await filterBy(p);
     await p.evaluate(() => { document.querySelector('#categories').open = true; });
     eq('カテゴリの管理の欄のタグはボタンではない', [await p.locator('#category-list .tag').evaluateAll((l) => l.map((e) => e.tagName)), await p.locator('#category-list button.tag').count()], [['SPAN', 'SPAN'], 0]);
     await p.locator('#category-list .tag', { hasText: '仕事' }).click();
-    eq('管理の欄のタグを押しても絞り込まない(名前の編集が開く)', [await p.inputValue('#category-filter'), (await titles(p)).length, await p.locator('#category-list form').count()], ['all', 4, 1]);
+    eq('管理の欄のタグを押しても絞り込まない(名前の編集が開く)', [await filteredBy(p), (await titles(p)).length, await p.locator('#category-list form').count()], [[], 4, 1]);
     await shut(p);
   });
   await run('タグのフォーカス', async (c) => {
@@ -55,10 +55,10 @@ main(async () => {
     const where = () => p.evaluate(() => { const e = document.activeElement; return e.matches('#list button.tag') ? [e.closest('li[data-id]').dataset.id, e.textContent] : e.outerHTML.slice(0, 60); });
     const states = () => p.locator('#list .status').evaluateAll((l) => l.map((e) => e.dataset.status));
     for (const key of ['Enter', 'Space']) {
-      await p.selectOption('#category-filter', 'all'); await row(p, 'b').locator('.tag', { hasText: '家' }).focus(); await p.keyboard.press(key);
+      await filterBy(p); await row(p, 'b').locator('.tag', { hasText: '家' }).focus(); await p.keyboard.press(key);
       eq(`キーボード(${key})でタグを押した後も、フォーカスはそのタグに残る`, [await where(), (await titles(p)).sort()], [['b', '家'], ['b', 'c']]);
       for (const k of ['Space', 'Enter', 'Space']) await p.keyboard.press(k);
-      eq(`続けて Space や Enter を押しても TODO の状態は変わらず、フォーカスも絞り込みも同じ(${key})`, [await states(), await where(), await p.inputValue('#category-filter')], [['open', 'open'], ['b', '家'], 'id:k2']);
+      eq(`続けて Space や Enter を押しても TODO の状態は変わらず、フォーカスも絞り込みも同じ(${key})`, [await states(), await where(), await filteredBy(p)], [['open', 'open'], ['b', '家'], ['家']]);
     }
     // 別のタブでカテゴリ名を変え、タグが作り直されても、フォーカスは同じカテゴリのタグに残る
     await p.evaluate(() => { document.activeElement.__old = true; });
@@ -66,7 +66,7 @@ main(async () => {
     await q.locator('#category-list > li').filter({ has: q.locator('.tag', { hasText: /^家$/ }) }).locator('.category-view > p').click();
     await q.locator('#category-list form input[type=text]').fill('家族'); await q.keyboard.press('Enter');
     await p.waitForFunction(() => [...document.querySelectorAll('#list button.tag')].some((e) => e.textContent === '家族'));
-    eq('別のタブでカテゴリ名が変わってタグが作り直されても、フォーカスは同じカテゴリのタグに残る', [await where(), await p.inputValue('#category-filter'), await p.evaluate(() => document.activeElement.__old ?? false)], [['b', '家族'], 'id:k2', false]);
+    eq('別のタブでカテゴリ名が変わってタグが作り直されても、フォーカスは同じカテゴリのタグに残る', [await where(), await filteredBy(p), await p.evaluate(() => document.activeElement.__old ?? false)], [['b', '家族'], ['家族'], false]);
     await shut(q);
   });
   for (const width of [360, 1000]) for (const colorScheme of ['light', 'dark']) await run(`タグの表示 ${width} ${colorScheme}`, async (c) => {
