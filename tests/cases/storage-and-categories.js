@@ -191,7 +191,7 @@ main(async () => {
     let c = await ctx(), p = await open(c); const odd = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'a"b\\]', ' ', '日本', evil], plainIds = odd.map((_, i) => 'n' + i);
     const ids = special === 'TODO' ? odd : plainIds, cids = special === 'TODO' ? plainIds : odd;
     await importText(p, pack(ids.map((i) => mk(i, { title: evil, memo: evil, categories: cids })), cids.map((i, n) => ({ id: i, name: evil + n, color: 'blue' }))));
-    const safe = async (l) => { await p.waitForTimeout(100); eq(l, await p.evaluate((e) => [window.__xss ?? null, ({}).polluted ?? null, document.querySelectorAll('.page img,.page svg:not(button.delete > svg, button.split > svg),.page script,#undo img').length, [...document.querySelectorAll('#list .title')].every((x) => x.textContent === e)], evil), [null, null, 0, true]); };
+    const safe = async (l) => { await p.waitForTimeout(100); eq(l, await p.evaluate((e) => [window.__xss ?? null, ({}).polluted ?? null, document.querySelectorAll('.page img,.page svg:not(button.delete > svg, button.split > svg, button.move > svg),.page script,#undo img').length, [...document.querySelectorAll('#list .title')].every((x) => x.textContent === e)], evil), [null, null, 0, true]); };
     await safe('読み込み直後'); await reload(p); await safe('再読み込み後'); let d = await dump(p); eq('特殊 ID の TODO とカテゴリを保持', [d.todos.map((t) => t.id), d.todos.every((t) => t.categories.length === ids.length), d.categories.map((x) => x.id)], [[...ids].sort(), true, cids]);
     await p.locator('button.split').first().click(); eq('分割の入力画面でも、タイトルを文字のまま表示する', await p.textContent('#split-title'), evil); await safe('分割の入力画面'); await p.keyboard.press('Escape');
     await manage(p); for (let i = 0; i < ids.length; i++) {
