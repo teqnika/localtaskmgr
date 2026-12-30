@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path');
 const playwright = require('playwright');
 const { FILE, HTTP, SOURCE, VERSION, UPDATE_URL, UPDATE_INFO, TMP, launch, dirUrl, tempDir, oldVersion, eq, ok, main, fillAdd, submitAdd } = require('../lib/support');
 
-const CHANGELOG_URL = 'https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md';
+const CHANGELOG_URL = 'https://github.com/teqnika/t4sk/blob/main/CHANGELOG.md';
 const NEWER = VERSION.split('.').map((n, i) => (i === 2 ? Number(n) + 1 : n)).join('.');
 const OLDER = '0.0.1';
 const NOON = '2026-12-25T12:00:00+09:00';

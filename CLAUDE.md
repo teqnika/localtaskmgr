@@ -10,7 +10,7 @@
 ## 守ること
 
 - **単一ファイル:** HTML、CSS、JavaScript、Favicon を `index.html` に収める。外部ライブラリ、CDN、Web フォントは使わない。
-- **外部通信は1か所だけ:** 利用者がリンクを開くときと、新しい版の確認(`https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json` を1日1回まで取得)以外、通信しない。CSP は `default-src 'none'` とし、`connect-src` にこの1つの URL だけを許す。ほかの緩和はしない。
+- **外部通信は1か所だけ:** 利用者がリンクを開くときと、新しい版の確認(`https://raw.githubusercontent.com/teqnika/t4sk/main/version.json` を1日1回まで取得)以外、通信しない。CSP は `default-src 'none'` とし、`connect-src` にこの1つの URL だけを許す。ほかの緩和はしない。
 - **データを失わない:** 公開済みのすべての版のデータ、下書き、JSON を引き継ぐ。保存の形を変えるときは、旧版のタブと同時に使われる場合も考える。
 - **安全な表示:** 利用者の入力は `textContent` などで表示し、`innerHTML` に渡さない。
 - **使いやすさ:** 360px 幅で横にはみ出さず、キーボードだけでも操作できること。ライト/ダークとも文字のコントラスト比は 4.5:1 以上とし、色だけで情報を伝えない。

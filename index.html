@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://raw.githubusercontent.com/teqnika/t4sk/main/version.json">
 <title>TODO</title>
 <!-- 明るいタブでも暗いタブでも見えるよう、アクセント色と同じ色相の中間の明るさにしている -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233a7fb0'/%3E%3Cpath d='M8 17l6 6 10.5-13' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -405,7 +405,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     </section>
   </main>
 
-  <footer>© 2026 3x4and2 ・ <span id="app-version"></span> ・ <a href="https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">最新版を確認</a> ・ <a href="https://github.com/teqnika/localtaskmgr" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  <footer>© 2026 3x4and2 ・ <span id="app-version"></span> ・ <a href="https://github.com/teqnika/t4sk/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">最新版を確認</a> ・ <a href="https://github.com/teqnika/t4sk" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
 </div>
 
 <div id="dock" class="dock">
@@ -434,12 +434,12 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.11.0';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '8b28a00';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.11.1';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = '3797e2a';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
-  const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
-  const CHANGELOG_URL = 'https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md';
+  const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/t4sk/main/version.json';
+  const CHANGELOG_URL = 'https://github.com/teqnika/t4sk/blob/main/CHANGELOG.md';
   const UPDATE_CELL = 'settings:update-check'; // 'off' のときだけ確認しない
   const INFORMED_CELL = 'update:informed';     // 初回の案内を出した
   const CHECKED_CELL = 'update:checked';       // 最後に確認した日
