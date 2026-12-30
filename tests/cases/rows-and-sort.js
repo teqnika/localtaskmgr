@@ -1,11 +1,11 @@
 // 一覧の行の操作と並び順: カテゴリのタグで絞り込む(#30)、タイトルとカテゴリ名を押して編集する(#31)、長い URL の短い表示(#32)、
-// 並び順の初期値(#33)。旧版 1.1.0 と 1.2.1 で保存した並び順と、旧版のタブとの同時使用を含む
+// 並び順の初期値(#33)。旧版で保存した並び順と、旧版のタブとの同時使用を含む
 const fs = require('fs'), path = require('path');
-const { FILE, launch, dirUrl, tempDir, oldVersion, filterBy, filteredBy, eq, ok, main } = require('../lib/support');
+const { FILE, launch, dirUrl, tempDir, OLD_VERSIONS, oldVersion, filterBy, filteredBy, eq, ok, main } = require('../lib/support');
 
 main(async () => {
   const dir = tempDir('rows');
-  for (const [n, f] of [['new', FILE], ['v121', oldVersion('1.2.1')], ['v110', oldVersion('1.1.0')]]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
+  for (const [n, f] of [['new', FILE], ...OLD_VERSIONS.map((v) => [`old-${v}`, oldVersion(v)])]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
   const base = await dirUrl(dir);
   const browser = await launch(); const errors = [], requests = [];
   const run = async (name, fn, o = {}) => {
@@ -233,12 +233,12 @@ main(async () => {
     await shut(p); p = await open(c);
     eq('未知の値は無視して期限順で表示する', [await cell(p, 'settings:sort'), await p.inputValue('#sort'), await titles(p)], ['bogus', 'due', ['y', 'x', 'z']]);
   });
-  for (const [name, n] of [['1.2.1', 'v121'], ['1.1.0', 'v110']]) {
+  for (const [name, n] of OLD_VERSIONS.map((v) => [v, `old-${v}`])) {
     await run(`${name} で保存した並び順`, async (c) => {
-      let p = await open(c, n); await load(p, three); await p.locator('input[name=filter][value=all]').check({ force: true }); await p.locator('input[name=filter][value=open]').check({ force: true }); await p.waitForTimeout(500);
+      let p = await open(c, n); await load(p, three); await p.selectOption('#sort', 'created'); await p.waitForTimeout(500);
       const kept = await cell(p, 'settings:sort'); await shut(p);
       p = await open(c); await p.waitForTimeout(400);
-      eq(`${name} が絞り込みと一緒に保存した追加順は、更新しても保たれる`, [kept, await p.inputValue('#sort'), await titles(p), await cell(p, 'settings:sort')], ['created', 'created', ['x', 'z', 'y'], 'created']);
+      eq(`${name} で選んだ追加順は、更新しても保たれる`, [kept, await p.inputValue('#sort'), await titles(p), await cell(p, 'settings:sort')], ['created', 'created', ['x', 'z', 'y'], 'created']);
     });
     await run(`${name} で設定を保存していない`, async (c) => {
       let p = await open(c, n); await load(p, three); await p.waitForTimeout(500); const kept = await cell(p, 'settings:sort'); await shut(p);
@@ -250,7 +250,7 @@ main(async () => {
       const oldSort = await o.inputValue('#sort'); await a.waitForTimeout(400); const before = await cell(a, 'settings:sort');
       await o.selectOption('#sort', 'priority'); await o.waitForTimeout(600);
       await a.reload(); await a.waitForSelector('#main:not([hidden])'); await a.waitForTimeout(300);
-      eq(`${name} のタブと同時に開いても、新版は並び順を書き換えず、${name} で選んだ値が残る`, [oldSort, before, await a.inputValue('#sort'), await cell(a, 'settings:sort')], ['created', null, 'priority', 'priority']);
+      eq(`${name} のタブと同時に開いても、新版は並び順を書き換えず、${name} で選んだ値が残る`, [oldSort, before, await a.inputValue('#sort'), await cell(a, 'settings:sort')], ['due', null, 'priority', 'priority']);
       await a.selectOption('#sort', 'due'); await a.waitForTimeout(600); await o.reload(); await o.waitForSelector('#main:not([hidden])');
       eq(`新版で選んだ期限順は ${name} のタブにも伝わる`, await o.inputValue('#sort'), 'due');
     });

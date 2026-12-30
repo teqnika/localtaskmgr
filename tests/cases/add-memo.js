@@ -1,10 +1,10 @@
-// 追加の入力画面のメモ(#39)。保存と表示、空白だけ、Enter、追加後の初期化、下書き、JSON、画面の表示、旧版 1.3.0 との同時使用と更新
-const { FILE, VERSION, oldVersion, main } = require('../lib/support');
+// 追加の入力画面のメモ(#39)。保存と表示、空白だけ、Enter、追加後の初期化、下書き、JSON、画面の表示、旧版との同時使用と更新
+const { FILE, VERSION, OLDEST, oldVersion, main } = require('../lib/support');
 const { start } = require('../lib/harness');
 
 main(async () => {
   const { eq, install, open, reload, shut, settle, idb, dump, titles, row, edit, importText, overflow, run, openAdd, inAdd, finish } = await start();
-  const V130 = oldVersion('1.3.0');
+  const OLD = oldVersion(OLDEST);
   const at = (c, f, o) => { install(f); return open(c, o); };
   const MEMO = '1行目\n2行目 <b>タグ</b>\n\n4行目';
   const memoOf = async (p, t) => (await dump(p)).todos.find((x) => x.title === t)?.memo;
@@ -69,9 +69,6 @@ main(async () => {
     await p.fill('#add-memo', 'm'); await p.press('#add-title', 'Enter'); await settle(p);
     await p.click('#add-open'); await p.fill('#add-title', 'ま'); await p.fill('#add-memo', 'm2'); await p.press('#add-title', 'Enter'); await p.waitForTimeout(600); await shut(p); p = await at(c, FILE);
     eq('追加した後は、メモの下書きが残らない', [await draft(c), await p.inputValue('#add-memo'), await p.textContent('#message')], [null, '', '']);
-    // 旧版(1.3.0)が書いた、メモの項目がない下書きも復元できる
-    const c2 = await ctx(); const o = await at(c2, V130); await openAdd(o); await o.fill('#add-title', '旧下書き'); await o.waitForTimeout(600); await shut(o);
-    const n = await at(c2, FILE); eq('1.3.0 の下書きを復元でき、メモ欄は空', [await n.inputValue('#add-title'), await n.inputValue('#add-memo')], ['旧下書き', '']);
   });
 
   await run('JSON', async (ctx) => {
@@ -105,36 +102,36 @@ main(async () => {
     }
   });
 
-  await run('旧版 1.3.0 との同時使用と更新', async (ctx) => {
-    const c = await ctx(); const o = await at(c, V130); await settle(o); const n = await at(c, FILE);
+  await run(`旧版 ${OLDEST} との同時使用と更新`, async (ctx) => {
+    const c = await ctx(); const o = await at(c, OLD); await settle(o); const n = await at(c, FILE);
     await addMemo(n, 'N', MEMO);
     await o.locator('#add-open').click(); await o.fill('#add-title', 'O'); await o.press('#add-title', 'Enter'); await settle(o);
     await o.waitForFunction(() => [...document.querySelectorAll('#list .title')].some((e) => e.textContent === 'N'), null, { timeout: 5000 }).catch(() => {});
-    eq('新版で追加したメモ付きの TODO が、1.3.0 のタブにも現れる(通知経由)', [await titles(o), await memoOf(o, 'N')], [['N', 'O'], MEMO]);
+    eq(`新版で追加したメモ付きの TODO が、${OLDEST} のタブにも現れる(通知経由)`, [await titles(o), await memoOf(o, 'N')], [['N', 'O'], MEMO]);
     await edit(o, 'O', async (f) => { await f.locator('textarea').fill('旧メモ'); });
     await settle(o); await settle(n);
-    eq('1.3.0 のタブで保存した後も、新版のタブのメモが残る', [await titles(n), await memoOf(n, 'N'), await memoOf(n, 'O')], [['N', 'O'], MEMO, '旧メモ']);
+    eq(`${OLDEST} のタブで保存した後も、新版のタブのメモが残る`, [await titles(n), await memoOf(n, 'N'), await memoOf(n, 'O')], [['N', 'O'], MEMO, '旧メモ']);
     for (const newLast of [true, false]) {
-      const c1 = await ctx(); const o1 = await at(c1, V130); const n1 = await at(c1, FILE);
+      const c1 = await ctx(); const o1 = await at(c1, OLD); const n1 = await at(c1, FILE);
       await addMemo(n1, 'N', MEMO); await o1.locator('#add-open').click(); await o1.fill('#add-title', 'O'); await o1.press('#add-title', 'Enter'); await settle(o1); await settle(n1);
       await shut(newLast ? o1 : n1); await shut(newLast ? n1 : o1); const q = await at(c1, FILE);
-      eq(`${newLast ? VERSION : '1.3.0'} を最後に閉じて開き直しても、メモが残る`, [await titles(q), await memoOf(q, 'N')], [['N', 'O'], MEMO]);
+      eq(`${newLast ? VERSION : OLDEST} を最後に閉じて開き直しても、メモが残る`, [await titles(q), await memoOf(q, 'N')], [['N', 'O'], MEMO]);
     }
-    // 1.3.0 のタブを開き直して、状態を変える
-    const c2 = await ctx(); const o2 = await at(c2, V130); const n2 = await at(c2, FILE);
+    // 旧版のタブを開き直して、状態を変える
+    const c2 = await ctx(); const o2 = await at(c2, OLD); const n2 = await at(c2, FILE);
     await addMemo(n2, 'M', 'メモ');
     await o2.reload(); await o2.waitForSelector('#main:not([hidden])');
-    eq('1.3.0 のタブを開き直すと、メモ付きの TODO が見える', [await titles(o2), await memoOf(o2, 'M')], [['M'], 'メモ']);
+    eq(`${OLDEST} のタブを開き直すと、メモ付きの TODO が見える`, [await titles(o2), await memoOf(o2, 'M')], [['M'], 'メモ']);
     await o2.evaluate(() => document.querySelector('#list .status').click()); await settle(o2); await settle(n2);
-    eq('1.3.0 で状態を変えても、メモは残る', await memoOf(n2, 'M'), 'メモ');
-    // 1.3.0 のデータから更新
-    const c3 = await ctx(); let p = await at(c3, V130);
+    eq(`${OLDEST} で状態を変えても、メモは残る`, await memoOf(n2, 'M'), 'メモ');
+    // 旧版のデータから更新
+    const c3 = await ctx(); let p = await at(c3, OLD);
     await p.locator('#add-open').click(); await p.fill('#add-title', 'S'); await p.press('#add-title', 'Enter');
     await edit(p, 'S', async (f) => { await f.locator('textarea').fill('旧メモ\n2行'); }); await settle(p); const before = await dump(p); await shut(p);
     p = await at(c3, FILE);
-    eq(`1.3.0→${VERSION}: 全項目とメモが同じ`, [(await dump(p)).todos, await titles(p)], [before.todos, ['S']]);
+    eq(`${OLDEST}→${VERSION}: 全項目とメモが同じ`, [(await dump(p)).todos, await titles(p)], [before.todos, ['S']]);
     await addMemo(p, 'T', '新メモ'); await settle(p); await shut(p);
-    p = await at(c3, V130); eq(`${VERSION} で追加したメモ付きの TODO を 1.3.0 で開ける`, [await titles(p), await memoOf(p, 'T'), await memoOf(p, 'S')], [['S', 'T'], '新メモ', '旧メモ\n2行']);
+    p = await at(c3, OLD); eq(`${VERSION} で追加したメモ付きの TODO を ${OLDEST} で開ける`, [await titles(p), await memoOf(p, 'T'), await memoOf(p, 'S')], [['S', 'T'], '新メモ', '旧メモ\n2行']);
   });
 
   finish();

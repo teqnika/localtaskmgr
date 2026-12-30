@@ -1,14 +1,13 @@
-// open / inprogress / close の状態ボタン。1.0 と 1.1.0 からの更新、旧版のタブとの同時使用を含む
+// open / inprogress / close の状態ボタン。旧版からの更新と、旧版のタブとの同時使用は features-and-old-tabs で確認する
 const fs = require('fs'), path = require('path');
-const { FILE, VERSION, launch, dirUrl, tempDir, oldVersion, eq, ok, main, fillAdd, submitAdd, openEdit } = require('../lib/support');
+const { FILE, VERSION, launch, dirUrl, tempDir, eq, ok, main, fillAdd, submitAdd, openEdit } = require('../lib/support');
 
 main(async () => {
-  const V110 = oldVersion('1.1.0'), V100 = oldVersion('1.0');
   const dir = tempDir('status');
-  for (const [n, f] of [['new', FILE], ['old', V110], ['v1', V100]]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
+  fs.copyFileSync(FILE, path.join(dir, 'new.html'));
   const base = await dirUrl(dir);
   const browser = await launch(); const errors = [];
-  const open = async (c, n = 'new') => { const p = await c.newPage(); await p.goto(`${base}${n}.html`); await p.waitForSelector('#main:not([hidden])'); return p; };
+  const open = async (c) => { const p = await c.newPage(); await p.goto(`${base}new.html`); await p.waitForSelector('#main:not([hidden])'); return p; };
   const shut = async (p) => { const d = p.waitForEvent('close'); await p.close({ runBeforeUnload: true }); await d; };
   const run = async (name, fn, o = {}) => {
     const c = await browser.newContext({ viewport: { width: 1000, height: 700 }, ...o }); c.setDefaultTimeout(5000); c.downloads = [];
@@ -26,7 +25,6 @@ main(async () => {
   const key = (text) => (Object.hasOwn(LABELS, text) ? LABELS[text] : `表記不正(${text})`);
   const st = async (p, t) => key(await btn(p, t).innerText());
   const all = async (p) => (await p.locator('.item').evaluateAll((x) => x.map((e) => [e.querySelector('.title').textContent, e.querySelector('.status').innerText]))).map(([t, s]) => `${t}:${key(s)}`).join(' ');
-  const box = (p, t) => row(p, t).locator('.view > input');                       // 1.1.0 / 1.0 のチェックボックス
   const exported = async (c, p) => { const n = c.downloads.length; await p.click('#export'); while (c.downloads.length === n) await p.waitForTimeout(20); return JSON.parse(fs.readFileSync(await c.downloads.at(-1).path(), 'utf8')); };
 
   // ---- 操作 ----
@@ -199,36 +197,10 @@ main(async () => {
     eq('別タブに伝わり、別の項目の変更と両立する', [one, await all(a), await all(b), await row(b, 'b').locator('.memo').textContent()], ['inprogress', 'b:inprogress a:close', 'b:inprogress a:close', 'm']);
   });
 
-  // ---- 1.1.0 と 1.0 ----
-  for (const [name, n, v] of [['1.1.0', 'old', V110], ['1.0', 'v1', V100]]) {
-    await run(`${name} からの更新`, async (c) => {
-      let p = await open(c, n); await load(p, [T('a'), T('b', { done: true })]); await p.locator('input[name=filter][value=open]').check({ force: true }); await fillAdd(p, '#add-title', '下書き'); await wait(p); await shut(p);
-      p = await open(c); await wait(p); const kept = await p.getByRole('radio', { name: '未完了' }).isChecked(); await p.getByRole('radio', { name: 'すべて' }).check({ force: true });
-      eq(`${name}: done は open / close になり、絞り込み「未完了」と下書きを引き継ぐ`, [await all(p), kept, await p.inputValue('#add-title')], ['a:open b:close', true, '下書き']);
-      const f = c.downloads[0] && JSON.parse(fs.readFileSync(await c.downloads[0].path(), 'utf8'));
-      eq(`${name}: 更新前のデータを1回だけ書き出す`, [c.downloads.length, c.downloads[0]?.suggestedFilename().includes(VERSION), f?.todos.map((t) => [t.id, t.done])], [1, true, [['b', true], ['a', false]]]);
-    });
-    await run(`${name} の絞り込み done`, async (c) => { let p = await open(c, n); await load(p, [T('a')]); await p.locator('input[name=filter][value=done]').check({ force: true }); await wait(p); await shut(p); p = await open(c); ok(`${name}: 「完了」は close に引き継ぐ`, await p.getByRole('radio', { name: 'Closed', exact: true }).isChecked()); });
-    await run(`${name} と同時使用`, async (c) => {
-      const a = await open(c), o = await open(c, n); await load(a, ['a', 'b', 'c', 'd'].map((t) => T(t))); await wait(o);
-      for (const t of ['a', 'b', 'c', 'd']) await btn(a, t).click(); await btn(a, 'd').click(); await wait(o); await wait(o);
-      eq(`${name} のタブには inprogress が未完了、close が完了に見える`, [await box(o, 'a').isChecked(), await box(o, 'd').isChecked()], [false, true]);
-      await openEdit(o.locator('[aria-label="編集: a"]')); await o.fill('.edit textarea', '旧で編集'); await o.locator('.edit button[type=submit]').click(); await wait(a);
-      eq(`${name} で別の項目を変えても inprogress は残る`, [await st(a, 'a'), await row(a, 'a').locator('.memo').textContent()], ['inprogress', '旧で編集']);
-      await box(o, 'b').check(); await wait(a); const closed = await st(a, 'b'); await box(o, 'b').uncheck(); await wait(a); await box(o, 'd').uncheck(); await wait(a);
-      eq(`${name} の完了と取り消しが反映される(取り消しは open)`, [closed, await st(a, 'b'), await st(a, 'd')], ['close', 'open', 'open']);
-      await btn(a, 'b').click(); await wait(o); eq('その後の新版の変更も有効', [await st(a, 'b'), await box(o, 'b').isChecked()], ['inprogress', false]);
-      await shut(a); await fillAdd(o, '#add-title', 'e'); await submitAdd(o); await o.reload(); await wait(o); await box(o, 'c').check(); await wait(o); await shut(o);
-      const p = await open(c); await wait(p); eq(`${name} だけで使ってから新版で開いても、状態が残り変更も反映される`, (await all(p)).split(' ').sort(), ['a:inprogress', 'b:inprogress', 'c:close', 'd:open', 'e:open']);
-      const q = await open(c); await wait(q); await shut(p); await shut(q); const r = await open(c); eq('開き直しても状態は戻らない', (await all(r)).split(' ').sort(), ['a:inprogress', 'b:inprogress', 'c:close', 'd:open', 'e:open']);
-    });
-  }
-
   // ---- JSON ----
   await run('JSON', async (c) => {
     const p = await open(c); await load(p, [T('a'), T('b', S('inprogress')), T('c', S('close'))]); const j = await exported(c, p);
     eq('書き出しに status と done の両方がある', j.todos.map((t) => [t.id, t.status, t.done]).sort(), [['a', 'open', false], ['b', 'inprogress', false], ['c', 'close', true]]);
-    const old = await (await browser.newContext()).newPage(); await old.goto(`${base}old.html`); await old.waitForSelector('#main:not([hidden])'); await load(old, j.todos); eq('書き出した JSON は 1.1.0 でも読める', [await old.locator('.item').count(), await box(old, 'c').isChecked(), await box(old, 'b').isChecked()], [3, true, false]); await old.context().close();
     for (const t of ['a', 'b', 'c']) await btn(p, t).click(); await load(p, j.todos); eq('往復で元に戻る', await all(p), 'a:open b:inprogress c:close');
     await load(p, [T('a', { done: true, status: 'open' }), T('b', { done: false, status: 'close' }), T('c', { done: true, status: 'inprogress' })]); eq('食い違いは done に合わせる', await all(p), 'b:open a:close c:close');
     await load(p, [T('a'), T('b', S('inprogress')), T('c', S('inprogress'))]); await load(p, [T('a'), T('b', { memo: '旧' }), T('c', { done: true })]);

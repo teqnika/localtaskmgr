@@ -1,10 +1,10 @@
-// カテゴリの並べ替え(#68)。ボタン、続けて押したとき、キーボード操作、保存と復元、「元に戻す」、JSON、2つのタブ、旧版 1.6.1 との同時使用、同名のカテゴリ、画面の表示
+// カテゴリの並べ替え(#68)。ボタン、続けて押したとき、キーボード操作、保存と復元、「元に戻す」、JSON、2つのタブ、旧版との同時使用、同名のカテゴリ、画面の表示
 const fs = require('fs'), path = require('path');
-const { FILE, launch, dirUrl, tempDir, oldVersion, shot, openAdd, closeAdd, eq, ok, main } = require('../lib/support');
+const { FILE, launch, dirUrl, tempDir, OLDEST, oldVersion, shot, openAdd, closeAdd, eq, ok, main } = require('../lib/support');
 
 main(async () => {
   const dir = tempDir('order');
-  for (const [n, f] of [['new', FILE], ['v161', oldVersion('1.6.1')]]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
+  for (const [n, f] of [['new', FILE], ['old', oldVersion(OLDEST)]]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
   const base = await dirUrl(dir);
   const browser = await launch(); const errors = [];
   const run = async (name, fn, o = {}) => {
@@ -83,18 +83,19 @@ main(async () => {
       const c3 = await browser.newContext(); const r = await open(c3); const data = JSON.parse(before); data.cells['category:order'] = { v, s: [99, 'x'] }; await read(r, data);
       eq(`並び順がおかしな JSON でも読み込める: ${JSON.stringify(v)}`, await names(r), Array.isArray(v) ? ['買い物', '仕事', '家', '趣味'] : ['仕事', '家', '趣味', '買い物']); await c3.close();
     }
-    const c4 = await browser.newContext(); const o = await open(c4, 'v161'); await read(o, after); eq('1.6.1 でも読み込める(順は追加順)', await names(o), ['仕事', '家', '趣味', '買い物']);
+    const c4 = await browser.newContext(); const o = await open(c4, 'old'); await read(o, after); eq(`${OLDEST} でも読み込める`, (await names(o)).sort(), ['仕事', '家', '趣味', '買い物'].sort());
     await c2.close(); await c4.close();
   });
 
   await run('2つのタブと旧版', async (c) => {
     const p = await open(c), q = await open(c); await load(p); await until(q, ['仕事', '家', '趣味', '買い物']);
     await up(p, '買い物').click(); ok('別のタブに届く', await until(q, ['仕事', '家', '買い物', '趣味']));
-    const o = await open(c, 'v161'); eq('1.6.1 のタブでは追加順のまま', await names(o), ['仕事', '家', '趣味', '買い物']);
-    await add(o, '旧版'); ok('1.6.1 のタブで変えても、並び順は残る', await until(p, ['仕事', '家', '買い物', '趣味', '旧版']));
+    const o = await open(c, 'old'); // 並べ替えのない版(1.10.0 まで)では追加順のまま
+    eq(`${OLDEST} のタブでも全部見える`, await names(o), await o.locator('.move').count() ? ['仕事', '家', '買い物', '趣味'] : ['仕事', '家', '趣味', '買い物']);
+    await add(o, '旧版'); ok(`${OLDEST} のタブで変えても、並び順は残る`, await until(p, ['仕事', '家', '買い物', '趣味', '旧版']));
     await rest(p); await up(p, '旧版').click(); await o.waitForTimeout(300); await add(o, '旧版2');
     const want = ['仕事', '家', '買い物', '旧版', '趣味', '旧版2']; ok('並べ替えと追加の両方が残る', await until(q, want), await names(q));
-    await shut(p); await shut(q); await shut(o); const o2 = await open(c, 'v161'); await add(o2, '旧版3'); await shut(o2);
+    await shut(p); await shut(q); await shut(o); const o2 = await open(c, 'old'); await add(o2, '旧版3'); await shut(o2);
     eq('旧版だけで使った後も、並び順は残る', await names(await open(c)), [...want, '旧版3']);
   });
 

@@ -1,12 +1,11 @@
 // ヘッダの件数(未完了・完了・期限切れ)と、件数を押す絞り込み(#40)。時計を固定し、日付の変わり目、表示、旧版のタブも確認する
 const fs = require('fs'), path = require('path');
-const { FILE, launch, dirUrl, tempDir, oldVersion, eq, ok, main, fillAdd, submitAdd } = require('../lib/support');
+const { FILE, launch, dirUrl, tempDir, OLD_VERSIONS, oldVersion, eq, ok, main, fillAdd, submitAdd } = require('../lib/support');
 
 main(async () => {
   const dir = tempDir('counts');
   fs.copyFileSync(FILE, path.join(dir, 'new.html'));
-  const OLDS = ['1.0', '1.1.0', '1.2.1', '1.3.0'];
-  for (const v of OLDS) fs.copyFileSync(oldVersion(v), path.join(dir, `old-${v}.html`));   // 同じ保存先を共有する
+  for (const v of OLD_VERSIONS) fs.copyFileSync(oldVersion(v), path.join(dir, `old-${v}.html`));   // 同じ保存先を共有する
   const base = await dirUrl(dir);
   const browser = await launch(); const errors = [];
   const NOON = '2026-12-25T12:00:00+09:00';
@@ -171,13 +170,13 @@ main(async () => {
     eq('699px 以下は2行、700px 以上は1行で、320px でもはみ出さない', got, [[699, 2, true], [700, 1, true], [360, 2, true], [320, 2, true]]);
   });
 
-  // ---- 旧版のタブ(overdue は旧版の知らない絞り込み値) ----
-  for (const v of OLDS) await run(`${v} のタブ`, async (c) => {
+  // ---- 旧版のタブ ----
+  for (const v of OLD_VERSIONS) await run(`${v} のタブ`, async (c) => {
     let p = await open(c); await load(p, SET); await btn(p, 'overdue').click(); await saved(p);
     const o = await open(c, `old-${v}`); await o.waitForTimeout(500);
-    eq(`${v}: overdue の設定を読んでも「すべて」で表示する`, [await radio(o), await titles(o)], ['all', 'abcdef']);
+    eq(`${v}: 期限切れの絞り込みを引き継ぐ`, [await radio(o), await titles(o)], ['overdue', 'ad']);
     await fillAdd(o, '#add-title', '旧で追加'); await submitAdd(o); await o.waitForTimeout(800);
-    // 旧版が設定を保存すると、絞り込みは all に上書きされる(データは失われない)
+    // 旧版で絞り込みを all に変える
     await o.locator('input[name=filter][value=open]').check({ force: true }); await o.locator('input[name=filter][value=all]').check({ force: true }); await o.waitForTimeout(800);
     await shut(o); await shut(p); p = await open(c); await p.waitForTimeout(500);
     const want = ['a', 'b', 'c', 'd', 'e', 'f', '旧で追加'].sort().join('');
