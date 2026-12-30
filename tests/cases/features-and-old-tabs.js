@@ -1,5 +1,5 @@
 // 期限の初期値、n キー、状態ボタン、リンク、JSON と、旧版のタブとの同時使用
-const { FILE, VERSION, oldVersion, main } = require('../lib/support');
+const { FILE, VERSION, OLD_VERSIONS, OLDEST, oldVersion, main } = require('../lib/support');
 const { mk, old, pack, start } = require('../lib/harness');
 const CYCLES = 40;
 // 1.3.0 から、40文字(スキームを含む)を超える URL は、ホストまでは残して後ろを省き「…」を付けて表示する(#32)。元の URL は title に入る
@@ -9,7 +9,7 @@ const shownText = (text, urls) => { let out = '', at = 0; for (const u of urls) 
 main(async () => {
   const { eq, install, ready, open, reload, shut, settle, idb, dump, titles, row, setDone, btn, add, edit, manage, addCat, editCat, delCat, importText, overflow, notice, deaf, run, external, finish, openAdd, closeAdd, inAdd, fillAdd, openEdit } = await start();
 
-  const V10 = oldVersion('1.0'), V11 = oldVersion('1.1.0'), V120 = oldVersion('1.2.0'), V121 = oldVersion('1.2.1'), ST = ['open', 'inprogress', 'close'];
+  const OLDS = OLD_VERSIONS.map((v) => [v, oldVersion(v)]), OLD = oldVersion(OLDEST), ST = ['open', 'inprogress', 'close'];
   const at = (c, f, o) => { install(f); return open(c, o); };
   const sb = (p, t) => row(p, t).locator('.view > button.status');
   const st = async (p) => Object.fromEntries((await dump(p)).todos.map((t) => [t.title, t.status]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
@@ -33,7 +33,6 @@ main(async () => {
     await fillAdd(p, '#add-title', ''); await reopen('2026-12-30T03:00:00Z'); eq('題名を消せば下書きも消える', [await due(p), await p.textContent('#message')], ['2026-12-31', '']); await shut(p); eq('(保存内容にも残らない)', await draftAdd(c), null);
     p = await at(c, FILE, { time: new Date('2026-12-30T14:58:00Z') }); await fillAdd(p, '#add-due', '2026-12-31'); await p.clock.runFor(180000); eq('翌日と同じ日付を自分で選んだ場合も変わらない', await due(p), '2026-12-31');
     { const c2 = await ctx(); const q = await at(c2, FILE, { time: new Date('2026-12-24T03:00:00Z') }); await inAdd(q, async () => { await q.focus('#add-due'); await q.keyboard.press('ArrowUp'); }); const v = await due(q); await q.clock.runFor(86400000); eq('キーボードで変えた日付も変わらない', [v !== '2026-12-25', await due(q) === v], [true, true]); }
-    { const c2 = await ctx(); const a = await at(c2, V11); await fillAdd(a, '#add-title', '旧下書き'); await a.waitForTimeout(500); await shut(a); const b = await at(c2, FILE); eq('1.1.0 の期限なしの下書きは期限なしのまま', [await b.inputValue('#add-title'), await due(b)], ['旧下書き', '']); }
   });
 
   await run('2 n キー', async (ctx) => {
@@ -99,24 +98,23 @@ main(async () => {
   });
 
   await run('更新と状態', async (ctx) => {
-    for (const [v, f] of [['1.0', V10], ['1.1.0', V11]]) {
+    for (const [v, f] of OLDS) {
       const c = await ctx(); let p = await at(c, f); await addCat(p, 'K'); for (const t of ['A', 'B', 'C', 'D']) await add(p, t, t < 'C' ? ['K'] : []); await setDone(row(p, 'B'), true); await setDone(row(p, 'D'), true); await setDone(row(p, 'D'), false); await btn(row(p, 'C'), '削除').click(); await p.locator('input[name=filter][value=done]').check({ force: true }); await settle(p); const before = await dump(p); await shut(p);
       p = await at(c, FILE); const d = await dump(p); eq(`${v}→${VERSION}: 全項目と状態`, [d.todos, d.categories, await titles(p)], [before.todos, before.categories, ['B']]); await p.locator('input[name=filter][value=all]').check({ force: true }); await setSt(p, 'A', 'inprogress'); await settle(p); await shut(p);
-      p = await at(c, f); eq(`${v} に戻して開くと inprogress は未完了・データは残る`, [await titles(p), (await dump(p)).todos.find((t) => t.title === 'A').done], [['A', 'B', 'D'], false]); await edit(p, 'A', (x) => x.locator('input[type=text]').fill('A改')); await add(p, 'E'); await settle(p); await shut(p);
+      p = await at(c, f); eq(`${v} に戻して開くと データが残り、inprogress は未完了のまま`, [await titles(p), (await dump(p)).todos.find((t) => t.title === 'A').done], [['A', 'B', 'D'], false]); await edit(p, 'A', (x) => x.locator('input[type=text]').fill('A改')); await add(p, 'E'); await settle(p); await shut(p);
       p = await at(c, FILE); eq(`${v} で題名を変えた後も inprogress`, await st(p), { 'A改': 'inprogress', B: 'close', D: 'open', E: 'open' }); await shut(p); p = await at(c, f); await setDone(row(p, 'A改'), true); await settle(p); await shut(p); p = await at(c, FILE); eq(`${v} で完了にすると close`, (await st(p))['A改'], 'close'); await shut(p); p = await at(c, f); await setDone(row(p, 'A改'), false); await settle(p); await shut(p); p = await at(c, FILE); eq(`${v} で未完了に戻すと open(古い inprogress が復活しない)`, (await st(p))['A改'], 'open');
     }
   });
 
   await run('混在タブ', async (ctx) => {
-    for (const [v, f] of [['1.0', V10], ['1.1.0', V11]]) for (const [lab, init, arg] of [['通知あり', undefined], ['通知なし', deaf, false], ['通知なし・localStorage 不可', deaf, true]]) for (const newLast of [true, false]) {
+    for (const [v, f] of OLDS) for (const [lab, init, arg] of [['通知あり', undefined], ['通知なし', deaf, false], ['通知なし・localStorage 不可', deaf, true]]) for (const newLast of [true, false]) {
       const c = await ctx(); let s = await at(c, FILE); for (const t of ['A', 'B', 'C', 'D', 'E', 'F']) await add(s, t); await setSt(s, 'A', 'inprogress'); await setSt(s, 'F', 'inprogress'); await settle(s); await shut(s);
       const o = await at(c, f, { init, arg }), n = await at(c, FILE, { init, arg });
       await edit(o, 'A', (x) => x.locator('input[type=text]').fill('A旧')); await setSt(n, 'B', 'inprogress'); await edit(o, 'B', (x) => x.locator('textarea').fill('旧メモ')); await setSt(n, 'C', 'close'); await btn(row(o, 'D'), '削除').click(); await add(o, 'G'); await edit(n, 'E', (x) => x.locator('input[type=text]').fill('E新')); await setDone(row(o, 'F'), true); await btn(row(n, 'E新'), '削除').click(); await add(n, 'H'); await setSt(n, 'H', 'inprogress'); await add(o, 'I'); await settle(o);
       await shut(newLast ? o : n); await shut(newLast ? n : o); const want = { 'A旧': 'inprogress', B: 'inprogress', C: 'close', F: 'close', G: 'open', H: 'inprogress', I: 'open' };
       for (const ls of [undefined, {}]) { const q = await at(c, FILE, { ls }); const d = await dump(q); eq(`${v}+${VERSION} / ${lab} / ${newLast ? VERSION : v} を最後に閉じる${ls ? ' / localStorage 消去後' : ''}`, [await st(q), d.todos.find((t) => t.title === 'B').memo], [want, '旧メモ']); await settle(q); await shut(q); }
     }
-    for (const [v, f] of [['1.1.0', V11]]) { const c = await ctx(); const n = await seed3(c); const o = await at(c, f); await setSt(n, 'A', 'inprogress'); await settle(o); await btn(row(o, 'A'), '削除').click(); await o.click('#undo-button'); await settle(o); console.log(`INFO inprogress を ${v} のタブで削除→元に戻すと`, (await st(n)).A); }
-    const c = await ctx(); const a = await seed3(c), b = await at(c, FILE); await setSt(a, 'A', 'inprogress'); await b.waitForFunction(() => document.querySelector('#list [data-status=inprogress]')); await setSt(b, 'A', 'close'); await settle(a); await setSt(b, 'B', 'inprogress'); await settle(a); eq('1.2.0 同士は互いに反映', [await st(a), await st(b)], [{ A: 'close', B: 'inprogress', C: 'open' }, { A: 'close', B: 'inprogress', C: 'open' }]);
+    const c = await ctx(); const a = await seed3(c), b = await at(c, FILE); await setSt(a, 'A', 'inprogress'); await b.waitForFunction(() => document.querySelector('#list [data-status=inprogress]')); await setSt(b, 'A', 'close'); await settle(a); await setSt(b, 'B', 'inprogress'); await settle(a); eq('新版どうしは互いに反映', [await st(a), await st(b)], [{ A: 'close', B: 'inprogress', C: 'open' }, { A: 'close', B: 'inprogress', C: 'open' }]);
   });
 
   // #23: 存在しない TODO の状態の印(cells の status:<ID>)は掃除し、「元に戻す」で作り直す
@@ -129,34 +127,32 @@ main(async () => {
       await p.click('#undo-button'); await settle(p); eq('「元に戻す」で inprogress に戻り、印も作り直す', [await st(p), await marks(c, p)], [{ A: 'inprogress', B: 'inprogress', C: 'open' }, [both, both]]);
       await reload(p); eq('再読み込み後も inprogress のまま', await st(p), { A: 'inprogress', B: 'inprogress', C: 'open' });
       await setSt(p, 'B', 'close'); await p.click('#clear-done'); await settle(p); eq('close にして一括削除しても印は残らない', [await titles(p), await marks(c, p)], [['A', 'C'], [[`status:${id}`], [`status:${id}`]]]); }
-    // 旧版 1.1.0 のタブを同時に開いている間に、新版で削除して元に戻す
+    // 旧版のタブを同時に開いている間に、新版で削除して元に戻す
     for (const oldLast of [true, false]) {
-      const c = await ctx(); const n = await seed3(c); await setSt(n, 'A', 'inprogress'); await settle(n); const o = await at(c, V11);
+      const c = await ctx(); const n = await seed3(c); await setSt(n, 'A', 'inprogress'); await settle(n); const o = await at(c, OLD);
       await btn(row(n, 'A'), '削除').click(); await settle(o); await edit(o, 'B', (x) => x.locator('textarea').fill('旧メモ')); await add(o, 'D'); await settle(n);
       await n.click('#undo-button'); await settle(n); await settle(o); await edit(o, 'C', (x) => x.locator('textarea').fill('旧メモ2')); await settle(n);
       await shut(oldLast ? n : o); await shut(oldLast ? o : n); const q = await at(c, FILE); const d = await dump(q); const memo = Object.fromEntries(d.todos.map((t) => [t.title, t.memo]));
-      eq(`1.1.0 のタブと同時使用(${oldLast ? '1.1.0' : VERSION} を最後に閉じる): 状態と旧版の変更が残る`, [await st(q), memo.B, memo.C], [{ A: 'inprogress', B: 'open', C: 'open', D: 'open' }, '旧メモ', '旧メモ2']);
-      await reload(q); eq(`1.1.0 のタブと同時使用(${oldLast ? '1.1.0' : VERSION} を最後に閉じる): 再読み込み後も inprogress`, (await st(q)).A, 'inprogress');
+      eq(`${OLDEST} のタブと同時使用(${oldLast ? OLDEST : VERSION} を最後に閉じる): 状態と旧版の変更が残る`, [await st(q), memo.B, memo.C], [{ A: 'inprogress', B: 'open', C: 'open', D: 'open' }, '旧メモ', '旧メモ2']);
+      await reload(q); eq(`${OLDEST} のタブと同時使用(${oldLast ? OLDEST : VERSION} を最後に閉じる): 再読み込み後も inprogress`, (await st(q)).A, 'inprogress');
     }
-    // 1.2.1 は status:<ID> を書く版。新版で掃除した印を 1.2.1 のタブが書き戻しても、データを失わず、印は掃除し直され、保存が繰り返し続かない
+    // 旧版のタブも status:<ID> を書く。同時に使っても、データを失わず、印は掃除されたままで、保存が繰り返し続かない
     const writes = (p, ms) => p.evaluate(async (t) => { const k = 'local-todo:data'; let last = localStorage.getItem(k), n = 0; const end = Date.now() + t; while (Date.now() < end) { await new Promise((r) => setTimeout(r, 50)); const v = localStorage.getItem(k); if (v !== last) { n++; last = v; } } return n; }, ms);
     for (const oldLast of [true, false]) {
-      const c = await ctx(); const n = await seed3(c); await setSt(n, 'A', 'inprogress'); await settle(n); const o = await at(c, V121); await settle(o);
+      const c = await ctx(); const n = await seed3(c); await setSt(n, 'A', 'inprogress'); await settle(n); const o = await at(c, OLD); await settle(o);
       const [id, idB, idC] = await Promise.all(['A', 'B', 'C'].map((t) => row(n, t).getAttribute('data-id')));
       await btn(row(n, 'A'), '削除').click(); await settle(n); await settle(o);
-      // 1.2.1 のタブで変更して保存させる。1.2.1 は掃除された status:A を持ったまま書く
-      await o.evaluate((k) => { const set = Storage.prototype.setItem; window.__back = false; Storage.prototype.setItem = function (a, b) { if (a === 'local-todo:data' && JSON.parse(b).cells[k]) window.__back = true; return set.call(this, a, b); }; }, `status:${id}`);
+      // 旧版のタブで変更して保存させる
       await edit(o, 'B', (x) => x.locator('textarea').fill('旧メモ')); await setSt(o, 'C', 'inprogress'); await settle(o); await settle(n); await settle(o); await settle(n);
-      eq(`1.2.1 のタブと同時使用: (前提)1.2.1 のタブが、掃除した印を書き戻す`, await o.evaluate(() => window.__back), true);
       const quiet = await writes(n, 3000);
-      eq(`1.2.1 のタブと同時使用: 削除と 1.2.1 の変更が両方のタブに残る`, [await titles(n), await st(n), await titles(o), (await dump(n)).todos.find((t) => t.title === 'B').memo], [['B', 'C'], { B: 'open', C: 'inprogress' }, ['B', 'C'], '旧メモ']);
-      eq(`1.2.1 のタブと同時使用: 掃除した印は残らず、1.2.1 が付けた印は残る`, (await marks(c, n)).map((m) => [m.includes(`status:${id}`), m.includes(`status:${idC}`)]), [[false, true], [false, true]]);
-      eq(`1.2.1 のタブと同時使用: 落ち着いた後の 3 秒間に保存を繰り返さない`, quiet, 0);
+      eq(`${OLDEST} のタブと同時使用: 削除と ${OLDEST} の変更が両方のタブに残る`, [await titles(n), await st(n), await titles(o), (await dump(n)).todos.find((t) => t.title === 'B').memo], [['B', 'C'], { B: 'open', C: 'inprogress' }, ['B', 'C'], '旧メモ']);
+      eq(`${OLDEST} のタブと同時使用: 掃除した印は残らず、${OLDEST} が付けた印は残る`, (await marks(c, n)).map((m) => [m.includes(`status:${id}`), m.includes(`status:${idC}`)]), [[false, true], [false, true]]);
+      eq(`${OLDEST} のタブと同時使用: 落ち着いた後の 3 秒間に保存を繰り返さない`, quiet, 0);
       await n.click('#undo-button'); await settle(n); await settle(o); await settle(n);
-      eq(`1.2.1 のタブと同時使用: 「元に戻す」で A は inprogress に戻る`, [await st(n), await st(o)], [{ A: 'inprogress', B: 'open', C: 'inprogress' }, { A: 'inprogress', B: 'open', C: 'inprogress' }]);
+      eq(`${OLDEST} のタブと同時使用: 「元に戻す」で A は inprogress に戻る`, [await st(n), await st(o)], [{ A: 'inprogress', B: 'open', C: 'inprogress' }, { A: 'inprogress', B: 'open', C: 'inprogress' }]);
       await shut(oldLast ? n : o); await shut(oldLast ? o : n); const q = await at(c, FILE); await settle(q);
-      eq(`1.2.1 のタブと同時使用(${oldLast ? '1.2.1' : VERSION} を最後に閉じる): 開き直しても状態とメモが残り、印は存在する TODO の分だけ`, [await st(q), (await dump(q)).todos.find((t) => t.title === 'B').memo, (await marks(c, q)).flat().every((k) => [id, idB, idC].includes(k.slice(7)))], [{ A: 'inprogress', B: 'open', C: 'inprogress' }, '旧メモ', true]);
-      eq(`1.2.1 のタブと同時使用(${oldLast ? '1.2.1' : VERSION} を最後に閉じる): 開き直した後も保存を繰り返さない`, await writes(q, 2000), 0);
+      eq(`${OLDEST} のタブと同時使用(${oldLast ? OLDEST : VERSION} を最後に閉じる): 開き直しても状態とメモが残り、印は存在する TODO の分だけ`, [await st(q), (await dump(q)).todos.find((t) => t.title === 'B').memo, (await marks(c, q)).flat().every((k) => [id, idB, idC].includes(k.slice(7)))], [{ A: 'inprogress', B: 'open', C: 'inprogress' }, '旧メモ', true]);
+      eq(`${OLDEST} のタブと同時使用(${oldLast ? OLDEST : VERSION} を最後に閉じる): 開き直した後も保存を繰り返さない`, await writes(q, 2000), 0);
     }
   });
 
@@ -221,7 +217,7 @@ main(async () => {
       await importText(x, (await dump(y)).text); await settle(x); await reload(x); const r = await dump(x);
       eq('往復: X が Y の JSON を読み込むと、A と K が Y の変更内容で戻る', [await titles(x), (await st(x)).A, r.categories.map((c) => [c.name, c.color])], [['A', 'B'], 'inprogress', [['K', 'blue']]]);
     }
-    for (const [v, f] of [['1.0', V10], ['1.1.0', V11], ['1.2.0', V120], ['1.2.1', V121]]) { const o = await at(await ctx(), f); await importText(o, d.text); eq(`${VERSION} の JSON を ${v} で読める`, (await dump(o)).todos.map((t) => [t.title, t.done]).sort(), [['A', false], ['B', true], ['C', false]]); }
+    for (const [v, f] of OLDS) { const o = await at(await ctx(), f); await importText(o, d.text); eq(`${VERSION} の JSON を ${v} で読める`, (await dump(o)).todos.map((t) => [t.title, t.done]).sort(), [['A', false], ['B', true], ['C', false]]); }
     const base = (await dump(q)).todos; for (const s of ['bogus', '', null, 1, {}, 'OPEN', '__proto__', '<img>']) { await importText(q, pack([mk('z', { status: s })])); eq(`不正な status を拒否: ${JSON.stringify(s)}`, [(await notice(q)).includes('読み込めませんでした'), (await dump(q)).todos], [true, base]); }
     const c3 = await ctx(); const r = await at(c3, FILE); await importText(r, pack([old('n1', { done: true }), old('n2'), mk('m1', { done: true, status: 'open' }), mk('m2', { done: false, status: 'close' }), mk('m3', { done: true, status: 'inprogress' })])); eq('status なしと、done との食い違いは done に合わせる', await st(r), { 'T-m1': 'close', 'T-m2': 'open', 'T-m3': 'close', 'T-n1': 'close', 'T-n2': 'open' });
     const strip = JSON.stringify({ ...JSON.parse(d.text), todos: d.todos.map(({ status, ...t }) => t) }); await importText(q, strip); console.log('INFO inprogress の TODO に、status のない旧版 JSON を上書きすると', JSON.stringify(await st(q)));

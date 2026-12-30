@@ -1,4 +1,4 @@
-// 画面と「JSON を書き出す」の内容で結果を確かめる確認(storage-and-categories、features-and-old-tabs、update-from-old)の共通操作
+// 画面と「JSON を書き出す」の内容で結果を確かめる確認(storage-and-categories、features-and-old-tabs、save-failure、update-from-old など)の共通操作
 const fs = require('fs'), path = require('path');
 const { FILE, HTTP, TMP, launch, serve, fileUrl, tempDir, eq: compare, openAdd, closeAdd, inAdd, fillAdd, submitAdd, openEdit } = require('./support');
 const ONLY = process.env.ONLY;    // 名前にこの文字を含む節だけを実行する
@@ -78,12 +78,12 @@ async function start() {
   };
   const titles = async (p) => (await p.locator('#list .title').allTextContents()).sort();
   const row = (p, t) => p.locator('#list > li').filter({ has: p.locator('.title', { hasText: new RegExp(`^${t}$`) }) });
-  // 完了の切り替え。1.1.0 以前はチェックボックス、1.2.0 からは状態ボタン(右クリックで open→close、左クリックで close→open)
+  // 完了の切り替え。1.1.0 以前はチェックボックス、1.2.0 からは状態ボタン(未完了は close まで進め、close は左クリックで open にする)
   const setDone = async (li, on) => {
     const old = li.locator('.view > input');
     if (await old.count()) return old.setChecked(on);
     const b = li.locator('.view > button.status'); const now = await b.getAttribute('data-status');
-    if ((now === 'close') !== on) await b.click({ button: on ? 'right' : 'left' });
+    if ((now === 'close') !== on) await b.click({ button: now === 'open' ? 'right' : 'left' });
     if (await li.count() && (await b.getAttribute('data-status') === 'close') !== on) throw new Error('状態が変わらない');
   };
   // 1.3.0 から、削除ボタンは文字のないアイコンで、title が「削除」。旧版は文字で探す

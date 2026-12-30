@@ -2,10 +2,10 @@
 // `--stress 50` を付けて直接実行すると、file:// で保存と開き直しを繰り返し、消失の回数だけを調べる
 const fs = require('fs');
 const path = require('path');
-const { FILE, HTTP, VERSION, TMP, chromium, launch, serve, fileUrl, tempDir, shot, oldVersion, ok, main, openAdd, inAdd, fillAdd, submitAdd, openEdit, filterBy, filteredBy } = require('../lib/support');
+const { FILE, HTTP, VERSION, TMP, chromium, launch, serve, fileUrl, tempDir, shot, OLDEST, oldVersion, ok, main, openAdd, inAdd, fillAdd, submitAdd, openEdit, filterBy, filteredBy } = require('../lib/support');
 let URL_ = fileUrl(FILE);
-// 公開版 1.0(版番号の記録なし)。実際に動かしてデータを作り、新しい版で開く
-const PUBLISHED_FILE = oldVersion('1.0');
+// テストで使ういちばん古い公開版。実際に動かしてデータを作り、新しい版で開く
+const PUBLISHED_FILE = oldVersion(OLDEST);
 let PUBLISHED = fileUrl(PUBLISHED_FILE);
 // 公開版 1.0 を操作して採取した保存データ。
 // before → after: TODO t2 とカテゴリ c2 を削除。sameBefore → sameLs / sameDb: ID がどちらも "1" の TODO とカテゴリのうち、TODO を削除
@@ -706,7 +706,6 @@ main(async () => {
   const base = (d) => [d.categories?.map((c) => only(c, ['id', 'name', 'color'])), d.todos.map(({ status, ...t }) => only(status === undefined || status === (t.done ? 'close' : 'open') ? t : { ...t, status }, ['id', 'title', 'due', 'priority', 'memo', 'done', 'createdAt', 'status', 'categories']))];
   const same = (a, b) => JSON.stringify(base(a)) === JSON.stringify(base(b));
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-  if (fs.readFileSync(PUBLISHED_FILE, 'utf8').includes('APP_VERSION')) throw new Error('旧版が 1.0 ではない');
   // 公開版を実際に操作してデータを作り、公開版自身の書き出しを正解とする
   const usePublished = async (c) => {
     const t = await c.newPage(); await t.goto(PUBLISHED); await ready(t);

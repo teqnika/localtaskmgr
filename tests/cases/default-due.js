@@ -1,9 +1,9 @@
-// 追加欄の期限の初期値(翌日)。時計を固定して進め、下書き、2つのタブ、1.1.0 からの更新も確認する
+// 追加欄の期限の初期値(翌日)。時計を固定して進め、下書き、2つのタブ、旧版からの更新も確認する
 const fs = require('fs'), path = require('path');
-const { FILE, VERSION, launch, dirUrl, tempDir, oldVersion, eq, ok, main, inAdd, fillAdd, submitAdd, openEdit } = require('../lib/support');
+const { FILE, VERSION, launch, dirUrl, tempDir, OLDEST, oldVersion, eq, ok, main, inAdd, fillAdd, submitAdd, openEdit } = require('../lib/support');
 
 main(async () => {
-  const OLD_FILE = oldVersion('1.1.0');
+  const OLD_FILE = oldVersion(OLDEST);
   const dir = tempDir('due');
   const work = path.join(dir, 'index.html');        // 版を入れ替えても保存先が同じになるよう、同じ場所で開く
   const use = (f) => fs.copyFileSync(f, work);
@@ -128,13 +128,13 @@ main(async () => {
     await shut(b); const d = await again(c, a); eq('残した入力を復元できる', [await d.inputValue('#add-title'), await due(d)], ['A', '']);
   });
 
-  // ---- 1.1.0 からの更新 ----
-  for (const [name, title, value] of [['期限が空', '旧下書き', ''], ['期限あり', '旧下書き', '2027-03-04'], ['期限だけ', '', '2027-03-04']]) await run(`1.1.0・${name}`, DAY, async (c) => {
-    use(OLD_FILE); let p = await open(c); await add(p, '旧TODO'); if (title) await fillAdd(p, '#add-title', title); if (value) await fillAdd(p, '#add-due', value); await saved(p); await shut(p);
+  // ---- 旧版からの更新 ----
+  for (const [name, title, value] of [['期限が空', '旧下書き', ''], ['期限あり', '旧下書き', '2027-03-04'], ['期限だけ', '', '2027-03-04']]) await run(`${OLDEST}・${name}`, DAY, async (c) => {
+    use(OLD_FILE); let p = await open(c); await add(p, '旧TODO'); if (title) await fillAdd(p, '#add-title', title); await fillAdd(p, '#add-due', value); await saved(p); await shut(p);
     use(FILE); p = await open(c); await saved(p);
-    eq(`1.1.0 の下書き(${name})を保存どおりに復元し、TODO も変えない`, [await p.inputValue('#add-title'), await due(p), await dues(p)], [title, value, { 旧TODO: '' }]);
+    eq(`${OLDEST} の下書き(${name})を保存どおりに復元し、TODO も変えない`, [await p.inputValue('#add-title'), await due(p), await dues(p)], [title, value, { 旧TODO: NEXT }]);
     const file = c.downloads[0] && JSON.parse(fs.readFileSync(await c.downloads[0].path(), 'utf8'));
-    eq(`1.1.0 からの更新(${name})で1回だけ自動で書き出す`, [c.downloads.length, c.downloads[0]?.suggestedFilename().startsWith(`todo-backup-before-update-${VERSION}-`), file?.todos.map((t) => [t.title, t.due])], [1, true, [['旧TODO', '']]]);
+    eq(`${OLDEST} からの更新(${name})で1回だけ自動で書き出す`, [c.downloads.length, c.downloads[0]?.suggestedFilename().startsWith(`todo-backup-before-update-${VERSION}-`), file?.todos.map((t) => [t.title, t.due])], [1, true, [['旧TODO', NEXT]]]);
     p = await again(c, p); await saved(p); eq(`更新後に開き直しても書き出さず、下書きも同じ(${name})`, [c.downloads.length, await p.inputValue('#add-title'), await due(p)], [1, title, value]);
   });
 

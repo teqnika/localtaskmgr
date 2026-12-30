@@ -1,7 +1,7 @@
 // 新しい版の確認(#47)。本物の GitHub には通信せず、route で version.json の応答を差し替える
 const fs = require('fs'), path = require('path');
 const playwright = require('playwright');
-const { FILE, HTTP, SOURCE, VERSION, UPDATE_URL, UPDATE_INFO, TMP, launch, dirUrl, tempDir, oldVersion, eq, ok, main, fillAdd, submitAdd } = require('../lib/support');
+const { FILE, HTTP, SOURCE, VERSION, UPDATE_URL, UPDATE_INFO, TMP, launch, dirUrl, tempDir, OLDEST, oldVersion, eq, ok, main, fillAdd, submitAdd } = require('../lib/support');
 
 const CHANGELOG_URL = 'https://github.com/teqnika/t4sk/blob/main/CHANGELOG.md';
 const NEWER = VERSION.split('.').map((n, i) => (i === 2 ? Number(n) + 1 : n)).join('.');
@@ -21,7 +21,7 @@ main(async () => {
   const dir = tempDir('update');
   fs.copyFileSync(FILE, path.join(dir, 'new.html'));
   fs.writeFileSync(path.join(dir, 'blank.html'), '<!doctype html><title>blank</title>');
-  for (const v of ['1.3.0', '1.4.0']) fs.copyFileSync(oldVersion(v), path.join(dir, `old-${v}.html`));   // 同じ保存先を共有する
+  fs.copyFileSync(oldVersion(OLDEST), path.join(dir, 'old.html'));   // 同じ保存先を共有する
   const base = await dirUrl(dir);
   const browser = await launch(undefined, { real: true });
   const errors = [];
@@ -251,19 +251,19 @@ main(async () => {
   });
   await run('旧版のタブとの同時使用', async (c) => {
     const p = await informed(c); await p.uncheck('#update-check'); await p.waitForTimeout(300);
-    const old = await open(c, 'old-1.4.0'); await fillAdd(old, '#add-title', '旧版で追加'); await submitAdd(old); await old.waitForTimeout(400); await shut(old);
+    const old = await open(c, 'old'); await fillAdd(old, '#add-title', '旧版で追加'); await submitAdd(old); await old.waitForTimeout(400); await shut(old);
     await c.clock.setSystemTime(new Date(NEXT_DAY)); await reopen(p);
     eq('旧版のタブが保存しても、オフの設定が残り、確かめない', [await p.isChecked('#update-check'), c.asked.length, await p.locator('#list .title').allTextContents()], [false, 0, ['旧版で追加']]);
     await p.check('#update-check'); await reopen(p);
-    const again = await open(c, 'old-1.4.0'); await fillAdd(again, '#add-title', '旧版でもう1件'); await submitAdd(again); await again.waitForTimeout(400); await shut(again);
+    const again = await open(c, 'old'); await fillAdd(again, '#add-title', '旧版でもう1件'); await submitAdd(again); await again.waitForTimeout(400); await shut(again);
     await reopen(p);
     eq('確認した日の記録も残り、同じ日は重ねて確かめない', [c.asked.length, await p.isChecked('#update-check')], [1, true]);
   });
   await run('JSON と更新時の書き出し', async (c) => {
-    const old = await open(c, 'old-1.3.0'); await fillAdd(old, '#add-title', '更新前'); await submitAdd(old); await old.waitForTimeout(400); await shut(old);
+    const old = await open(c, 'old'); await fillAdd(old, '#add-title', '更新前'); await submitAdd(old); await old.waitForTimeout(400); await shut(old);
     const [download, p] = await Promise.all([c.waitForEvent('download', { timeout: 15000 }), open(c)]);
     const texts = await notices(p);
-    ok('旧版からの更新では、自動書き出しと更新の通知に加えて、初回の案内が出る', !!download && texts.length === 2 && texts.some((t) => t.includes('更新しました')) && texts.includes(UPDATE_INFO), JSON.stringify(texts));
+    ok('旧版からの更新では、自動書き出しと更新の通知が出て、旧版で出した初回の案内は繰り返さない', !!download && texts.length === 1 && texts[0].includes('更新しました'), JSON.stringify(texts));
     await p.uncheck('#update-check'); await p.waitForTimeout(300);
     const [file] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
     const json = fs.readFileSync(await file.path(), 'utf8');

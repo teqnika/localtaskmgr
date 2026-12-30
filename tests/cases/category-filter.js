@@ -1,10 +1,10 @@
-// カテゴリのチェックボックスでの絞り込み(#63)。複数選択、保存と復元、カテゴリの削除、キーボード操作、2つのタブ、旧版 1.6.0 との行き来、画面の表示
+// カテゴリのチェックボックスでの絞り込み(#63)。複数選択、保存と復元、カテゴリの削除、キーボード操作、2つのタブ、旧版との行き来、画面の表示
 const fs = require('fs'), path = require('path');
-const { FILE, launch, dirUrl, tempDir, oldVersion, shot, filterBy, filteredBy, eq, ok, main } = require('../lib/support');
+const { FILE, launch, dirUrl, tempDir, OLDEST, oldVersion, shot, filterBy, filteredBy, eq, ok, main } = require('../lib/support');
 
 main(async () => {
   const dir = tempDir('filter');
-  for (const [n, f] of [['new', FILE], ['v160', oldVersion('1.6.0')]]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
+  for (const [n, f] of [['new', FILE], ['old', oldVersion(OLDEST)]]) fs.copyFileSync(f, path.join(dir, n + '.html'));   // 同じ保存先を共有する
   const base = await dirUrl(dir);
   const browser = await launch(); const errors = [];
   const run = async (name, fn, o = {}) => {
@@ -78,15 +78,15 @@ main(async () => {
     await p.click('#undo-button'); eq('元に戻すと、欄にも戻る', await p.locator('#category-filter .option').allTextContents(), ['家', 'カテゴリなし']);
   });
 
-  await run('旧版 1.6.0 との行き来', async (c) => {
-    let o = await open(c, 'v160'); await load(o); await filterBy(o, '家'); await shut(o);
-    let p = await open(c); eq('1.6.0 で選んだカテゴリを引き継ぐ', await look(p), [['家'], ['ab', 'b']]);
-    await filterBy(p, '仕事'); await shut(p); o = await open(c, 'v160'); eq('1つだけなら 1.6.0 でもそのまま使える', await look(o), [['仕事'], ['a', 'ab']]);
-    await filterBy(o, 'カテゴリなし'); await shut(o); p = await open(c); eq('1.6.0 の「カテゴリなし」を引き継ぐ', await look(p), [['カテゴリなし'], ['none']]);
-    for (const names of [['仕事', '家'], ['仕事', 'カテゴリなし']]) {
-      await filterBy(p, ...names); await shut(p); o = await open(c, 'v160');
-      eq(`複数(${names.join('、')})は、1.6.0 では「すべて」になる`, [await look(o), await o.inputValue('#category-filter')], [[[], every], 'all']);
-      await shut(o); p = await open(c); eq('その後も TODO とカテゴリは残る', [await titles(p), await p.locator('#category-filter .option').count()], [every, 4]);
+  await run(`旧版 ${OLDEST} との行き来`, async (c) => {
+    let o = await open(c, 'old'); await load(o); await filterBy(o, '家'); await shut(o);
+    let p = await open(c); eq(`${OLDEST} で選んだカテゴリを引き継ぐ`, await look(p), [['家'], ['ab', 'b']]);
+    await filterBy(p, '仕事'); await shut(p); o = await open(c, 'old'); eq(`1つだけなら ${OLDEST} でもそのまま使える`, await look(o), [['仕事'], ['a', 'ab']]);
+    await filterBy(o, 'カテゴリなし'); await shut(o); p = await open(c); eq(`${OLDEST} の「カテゴリなし」を引き継ぐ`, await look(p), [['カテゴリなし'], ['none']]);
+    for (const [names, shown] of [[['仕事', '家'], ['a', 'ab', 'b']], [['仕事', 'カテゴリなし'], ['a', 'ab', 'none']]]) {
+      await filterBy(p, ...names); await shut(p); o = await open(c, 'old');
+      eq(`複数(${names.join('、')})も、${OLDEST} でそのまま使える`, await look(o), [names, shown]);
+      await shut(o); p = await open(c); eq('新しい版に戻しても、選択、TODO、カテゴリは残る', [await look(p), await p.textContent('#count'), await p.locator('#category-filter .option').count()], [[names, shown], '未完了 4件 ・ 完了 1件 ・ 期限切れ 0件', 4]);
     }
   });
 

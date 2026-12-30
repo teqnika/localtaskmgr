@@ -1,5 +1,5 @@
-// TODO の分割(#60)。追加される内容と並び、元の TODO が残ること、検証、下書き、2つのタブ、旧版 1.5.3 との同時使用、JSON、画面の表示
-const { FILE, oldVersion, main } = require('../lib/support');
+// TODO の分割(#60)。追加される内容と並び、元の TODO が残ること、検証、下書き、2つのタブ、旧版との同時使用、JSON、画面の表示
+const { FILE, OLDEST, oldVersion, main } = require('../lib/support');
 const { mk, start } = require('../lib/harness');
 
 main(async () => {
@@ -88,8 +88,8 @@ main(async () => {
     await button(b, '1').click(); eq('閉じた後も開き直せ、空になっている', await b.inputValue('#split-lines'), '');
   });
 
-  await run('旧版 1.5.3 との同時使用', async (ctx) => {
-    const V = oldVersion('1.5.3'); const c = await ctx(); let o = await at(c, V); await load(o, [mk('s', SRC)]); await settle(o); const n = await at(c, FILE);
+  await run(`旧版 ${OLDEST} との同時使用`, async (ctx) => {
+    const V = oldVersion(OLDEST); const c = await ctx(); let o = await at(c, V); await load(o, [mk('s', SRC)]); await settle(o); const n = await at(c, FILE);
     await split(n, '元', 'あ\nい'); await button(n, '元').click(); await n.fill('#split-lines', '下書き'); await n.keyboard.press('Escape'); await settle(o);
     eq('旧版のタブにも現れる', await titles(o), ['あ', 'い', '元']);
     await setDone(row(o, 'あ'), true); await settle(o); const want = (await dump(n)).todos; await shut(n); await shut(o);

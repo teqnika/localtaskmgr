@@ -1,5 +1,5 @@
-// 分割で作った TODO の親子関係(#67)。並びと表示、絞り込み、状態の連動、続けて押したとき、削除と元に戻す、保存と JSON、2つのタブ、旧版 1.6.1 との同時使用、画面の表示
-const { FILE, oldVersion, main } = require('../lib/support');
+// 分割で作った TODO の親子関係(#67)。並びと表示、絞り込み、状態の連動、続けて押したとき、削除と元に戻す、保存と JSON、2つのタブ、旧版との同時使用、画面の表示
+const { FILE, OLDEST, oldVersion, main } = require('../lib/support');
 const { mk, start } = require('../lib/harness');
 
 main(async () => {
@@ -105,12 +105,12 @@ main(async () => {
     await b.locator('form.edit button[type=submit]').click(); await settle(a); eq('保存すると、親子として戻る', [(await tree(a)).sort(), (await tree(b)).sort()], [['- 1', '- 2', '親'], ['- 1', '- 2', '親']]);
   });
 
-  await run('旧版 1.6.1 との同時使用', async (ctx) => {
-    const V = oldVersion('1.6.1'); const c = await ctx(); let o = await at(c, V); await load(o, [mk('p', { title: '親' })]); await settle(o); const n = await at(c, FILE);
-    await split(n, '親', '1\n2'); await settle(o); eq('旧版のタブには、独立した TODO として現れる', await titles(o), ['1', '2', '親']);
+  await run(`旧版 ${OLDEST} との同時使用`, async (ctx) => {
+    const V = oldVersion(OLDEST); const c = await ctx(); let o = await at(c, V); await load(o, [mk('p', { title: '親' })]); await settle(o); const n = await at(c, FILE);
+    await split(n, '親', '1\n2'); await settle(o); eq('旧版のタブにも現れる', await titles(o), ['1', '2', '親']);
     await setDone(row(o, '1'), true); await edit(o, '2', (f) => f.locator('textarea').fill('旧版で変更')); await settle(n); eq('旧版で変えても親子のまま', [await tree(n), await st(n, '1')], [['親', '- 2', '- 1'], ['close']]);
     await shut(n); await shut(o); o = await at(c, V); await setDone(row(o, '1'), false); await split(o, '親', '旧'); await settle(o); await shut(o);
-    const q = await at(c, FILE); eq('旧版に戻して変更し、もう一度更新しても親子が残る。旧版で分割した分は独立した TODO になる', [(await tree(q)).sort(), await row(q, '2').locator('.memo').textContent()], [['- 1', '- 2', '旧', '親'].sort(), '旧版で変更']);
+    const q = await at(c, FILE); eq('旧版に戻して変更し、もう一度更新しても親子が残り、旧版で分割した分も子になる', [(await tree(q)).sort(), await row(q, '2').locator('.memo').textContent()], [['- 1', '- 2', '- 旧', '親'].sort(), '旧版で変更']);
     const old = await at(await ctx(), V); await importText(old, (await dump(q)).text); eq('書き出した JSON を旧版で読み込んでも、TODO は失われない', await titles(old), ['1', '2', '旧', '親'].sort());
   });
 
