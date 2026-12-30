@@ -51,7 +51,7 @@
 
 ### 新しい版の確認
 
-- 起動したときに、新しい版があるかを GitHub(`https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json`)に確かめます。最初からオンです。
+- 起動したときに、新しい版があるかを GitHub(`https://raw.githubusercontent.com/teqnika/t4sk/main/version.json`)に確かめます。最初からオンです。
 - 初めて開いたときは、確認することの案内だけを出し、通信しません。確かめるのは、次に開いたときからです。
 - 確かめるのは1日1回までです。オフラインのときは確かめません。
 - ブラウザの保存先(IndexedDB と localStorage)が両方とも使えないときは、案内も確認もしません。

@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, '..', '..');
 const FILE = path.resolve(process.env.TODO_FILE || path.join(ROOT, 'index.html'));   // 確認する対象
 const HTTP = process.argv.includes('--http');
-const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b', '1.3.0': '8bee2bafe34907b972613fa8e414d60b76b5af36', '1.4.0': '8310487cc25446ee54dc3dc8c691340198c013dc', '1.5.0': 'e72953a5f499b8cedc206b600486fa138d480ed9', '1.5.1': '8092f6c1f4ca39d8c585fd299dd3027763ae64e5', '1.5.2': '4b2fb3f854acfc8292b98675b2d37e3c484938f6', '1.5.3': 'd64fb263450bf40e12ec3fe36699d468c196f1c3', '1.6.0': 'b61877ea50034f04a7e3c977531c5d726fd823e0', '1.6.1': '81718e4c1ec3670a57f1c48312fa966f59b806fc', '1.8.0': '960d679c24698c475d4a01aeaf514722a0ecbf92', '1.9.0': '5574a688703b9ccafcf6049810cac9ef3cb08a77', '1.10.0': '29acd8224dd441a2098c1b1d3fab6588b659a74c' };
+const OLD_COMMITS = { '1.0': 'a17b964f52c4bd3fd643c01cc6197c38104addad', '1.1.0': 'ab748dd8f71e05c2dd49515cf49f99635277e62c', '1.2.0': '2fcfae2347b1eb7de34adc73a35f21a6bfe58834', '1.2.1': '4053478886db401b6e2c22a292ee16215a4a972b', '1.3.0': '8bee2bafe34907b972613fa8e414d60b76b5af36', '1.4.0': '8310487cc25446ee54dc3dc8c691340198c013dc', '1.5.0': 'e72953a5f499b8cedc206b600486fa138d480ed9', '1.5.1': '8092f6c1f4ca39d8c585fd299dd3027763ae64e5', '1.5.2': '4b2fb3f854acfc8292b98675b2d37e3c484938f6', '1.5.3': 'd64fb263450bf40e12ec3fe36699d468c196f1c3', '1.6.0': 'b61877ea50034f04a7e3c977531c5d726fd823e0', '1.6.1': '81718e4c1ec3670a57f1c48312fa966f59b806fc', '1.8.0': '960d679c24698c475d4a01aeaf514722a0ecbf92', '1.9.0': '5574a688703b9ccafcf6049810cac9ef3cb08a77', '1.10.0': '29acd8224dd441a2098c1b1d3fab6588b659a74c', '1.11.0': '4546e96888f464ed85cfb76961a026928e9144d1' };
 // 直すまで失敗すると分かっている確認。実際の値まで同じときだけ、既知の失敗として数える。flaky はときどきだけ失敗するもので、成功しても「直っています」と表示しない
 const KNOWN = [
   { from: '1.0', name: '[同じ ID の両方を 1.0 で削除] 両方とも復活しない: localStorage が削除前', got: '[["T-1","T-2"],["カテゴリ"]]', issue: 9 },
@@ -37,18 +37,19 @@ const SOURCE = fs.readFileSync(FILE, 'utf8');
 const VERSION = /const APP_VERSION = '([^']+)';/.exec(SOURCE)?.[1] ?? stop(`APP_VERSION が見つかりません: ${FILE}`);
 
 // 新しい版の確認(#47)。ほかの確認では、通信せずに今の版を返すモックにし、初回の案内だけを画面から除く。update-check は quiet を使わない
-const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';
+const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/t4sk/main/version.json';
+const OLD_UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/localtaskmgr/main/version.json';   // 1.11.0 以前の版が確認する、名前を変える前の URL
 const UPDATE_INFO = '新しい版があるかを、1日1回 GitHub に確かめます。そのとき IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。止めるには、下の「更新の確認」のチェックを外してください。';
 async function quiet(context) {
-  await context.addInitScript(([url, version, info]) => {
+  await context.addInitScript(([urls, version, info]) => {
     const real = window.fetch;
-    window.fetch = function (input, ...rest) { return String(input?.url ?? input) === url ? Promise.resolve(new Response(JSON.stringify({ version }))) : real.call(this, input, ...rest); };
+    window.fetch = function (input, ...rest) { return urls.includes(String(input?.url ?? input)) ? Promise.resolve(new Response(JSON.stringify({ version }))) : real.call(this, input, ...rest); };
     document.addEventListener('DOMContentLoaded', () => {
       const box = document.getElementById('notices');
       const drop = () => { for (const n of [...box.children]) if (n.firstElementChild?.textContent === info) n.remove(); };
       if (box) { drop(); new MutationObserver(drop).observe(box, { childList: true }); }
     });
-  }, [UPDATE_URL, VERSION, UPDATE_INFO]);
+  }, [[UPDATE_URL, OLD_UPDATE_URL], VERSION, UPDATE_INFO]);
   return context;
 }
 

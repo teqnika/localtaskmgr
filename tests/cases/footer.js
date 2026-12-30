@@ -60,7 +60,7 @@ main(async () => {
   {
     const p = await open('abc1234');
     const links = await p.locator('footer a').evaluateAll((a) => a.map((x) => [x.textContent, x.getAttribute('href'), x.target, x.rel]));
-    eq('リンクは CHANGELOG.md と GitHub の2つだけで、新しいタブに開き、opener と referrer を渡さない', links, [['最新版を確認', 'https://github.com/teqnika/localtaskmgr/blob/main/CHANGELOG.md', '_blank', 'noopener noreferrer'], ['GitHub', 'https://github.com/teqnika/localtaskmgr', '_blank', 'noopener noreferrer']]);
+    eq('リンクは CHANGELOG.md と GitHub の2つだけで、新しいタブに開き、opener と referrer を渡さない', links, [['最新版を確認', 'https://github.com/teqnika/t4sk/blob/main/CHANGELOG.md', '_blank', 'noopener noreferrer'], ['GitHub', 'https://github.com/teqnika/t4sk', '_blank', 'noopener noreferrer']]);
     await p.focus('footer a'); const ring = await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
     ok('キーボードでリンクを選べ、フォーカス表示がある', await p.evaluate(() => document.activeElement.matches('footer a')) && ring !== 'none', ring);
     await p.waitForTimeout(300);
