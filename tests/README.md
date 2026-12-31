@@ -4,7 +4,7 @@ Playwright で `index.html` を開き、画面と保存内容を確認します�
 
 ## 準備
 
-Node.js 20 以降と git が必要です。
+Node.js 22.15 以降と git が必要です。
 
 ```sh
 cd tests
@@ -85,8 +85,11 @@ ONLY=JSON node cases/features-and-old-tabs.js
 | `update-check` | 新しい版の確認(初回の案内、1日1回、オフ、通信先と CSP、失敗や不正な応答、5秒の打ち切り、1KB の上限、オフライン、別のタブと旧版との同時使用、同時に開いた2つのタブで通信と案内が1回、Locks API がないとき、保存先の片方または両方が使えないとき、JSON に入らないこと、360px と 1000px・ライト/ダーク、キーボード操作、`version.json` と `APP_VERSION` の一致) |
 | `update-from-old` | 直近の3つの版からの更新、自動書き出し(IndexedDB が遅い場合と使えない場合を含む)、通知(版ごとに1回ずつ実行) |
 | `usage` | 保存データの使用量(localStorage と IndexedDB の表示、保存・削除・別のタブでの更新、ほかの HTML ファイルの分、80%の注意の境目、保存先が使えないとき、取得できないとき、360px と 1000px・ライト/ダーク) |
+| `workers` | Cloudflare Workers 版(サインインの必須、書き込みの条件、2台の端末の同期と同時の変更・削除、つながらない間の変更、下書きと設定を送らないこと、閉じる直前の変更、人ごとの分離、サインインの期限切れ、読めないデータと古い画面で止まること、大きなデータ、360px と 1000px・ライト/ダーク) |
 
 各ファイルの先頭のコメントの最初の文は、確認する内容の説明として実行結果に表示します。
+
+`workers` は、公開と同じ手順で `wrangler` が Workers 版をまとめ、Cloudflare と同じ実行環境(workerd)を手元で動かします。公開はしません。サインインはクッキーで再現します。`wrangler` をインストールしていなければ、Node.js で代わりに動かします(CI では失敗にします)。
 
 `lib/` は共通の処理です。新しい版の確認は、本物の GitHub に通信しないよう、`update-check` 以外では `lib/support.js` の `quiet` で `version.json` の取得を今の版を返すモックにし、初回の案内だけを画面から除きます。`update-check` は route で応答を差し替えます。`fixtures/` は、履歴にない最初の版が localStorage に保存した内容です。
 
