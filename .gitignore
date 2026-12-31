@@ -1,1 +1,3 @@
 node_modules/
+worker/page.gen.js
+.wrangler/
