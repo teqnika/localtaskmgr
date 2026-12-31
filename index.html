@@ -434,8 +434,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 <script>
 'use strict';
 (() => {
-  const APP_VERSION = '1.11.1';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
-  const APP_COMMIT = '3797e2a';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
+  const APP_VERSION = '1.11.2';    // 更新時に必ず変える。違う版のデータを開くと、更新前の内容を JSON に書き出す
+  const APP_COMMIT = 'd20b6fe';           // 公開時に、アプリ本体をコミットした番号を書き込む。表示だけに使う
   const VERSION_CELL = 'app:version';
   // 新しい版の確認。CSP の connect-src は UPDATE_URL だけを許す
   const UPDATE_URL = 'https://raw.githubusercontent.com/teqnika/t4sk/main/version.json';
@@ -472,6 +472,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   const $ = (id) => document.getElementById(id);
   const heading = $('list-heading');
+  const focusHeading = () => heading.focus({ preventScroll: true });
+  const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const isModifierKey = (e) => ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key);
 
   let todos = [];
   let categories = [];            // { id, name, color }。TODO は categories に ID の配列を持つ(配列は書き換えず差し替える)
@@ -492,6 +495,9 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let renderedDay = '';
   let uid = 0;
 
+  const findTodo = (id) => todos.find((t) => t.id === id);
+  const findCategory = (id) => categories.find((c) => c.id === id);
+
   // ---- 日付(すべてローカル日付の YYYY-MM-DD 文字列で扱う) ----
 
   function dateString(d) {
@@ -501,6 +507,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       String(d.getDate()).padStart(2, '0'),
     ].join('-');
   }
+
+  const currentDate = () => dateString(new Date());
 
   const isOverdue = (t, today) => !t.done && !!t.due && t.due < today;
 
@@ -528,7 +536,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   const validPriority = (v) => typeof v === 'string' && Object.hasOwn(PRIORITIES, v);
 
   function itemProblem(t) {
-    if (typeof t !== 'object' || t === null || Array.isArray(t)) return 'TODO の形式が正しくありません';
+    if (!isObject(t)) return 'TODO の形式が正しくありません';
     if (typeof t.id !== 'string' || !t.id) return 'ID がありません';
     if (typeof t.title !== 'string' || !t.title.trim()) return 'タイトルがありません';
     if (!validDue(t.due)) return '期限が正しくありません';
@@ -544,7 +552,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
 
   function categoryProblem(c) {
-    if (typeof c !== 'object' || c === null || Array.isArray(c)) return '形式が正しくありません';
+    if (!isObject(c)) return '形式が正しくありません';
     if (typeof c.id !== 'string' || !c.id) return 'ID がありません';
     if (typeof c.name !== 'string' || !c.name.trim()) return '名前がありません';
     return '';
@@ -569,7 +577,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     } catch {
       return { items: [], categories: [], problems: ['JSON として読み取れません'] };
     }
-    if (typeof data !== 'object' || data === null || data.version !== 1 || !Array.isArray(data.todos)) {
+    if (!isObject(data) || data.version !== 1 || !Array.isArray(data.todos)) {
       return { items: [], categories: [], problems: ['この TODO のデータ形式ではありません'] };
     }
     const items = [];
@@ -629,7 +637,6 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let doc = EMPTY;
 
   const compareStamp = (a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
-  const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
   const pick = (source, fields) => Object.fromEntries(fields.map((name) => [name, source[name]]));
 
   function parseDoc(text) {
@@ -958,9 +965,15 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     }
     if (!ready) return;
     // 対象がなくなった下書き、状態の印、親の記録は破棄する。戻した TODO は新しい記録になり、印も作り直す
-    const orphaned = (key, prefix, records) => key.startsWith(prefix) && !records.has(key.slice(prefix.length));
-    const stale = [...doc.cells.keys()].filter((k) =>
-      orphaned(k, EDIT_DRAFT_PREFIX, doc.todos) || orphaned(k, SPLIT_DRAFT_PREFIX, doc.todos) || orphaned(k, CATEGORY_EDIT_DRAFT_PREFIX, doc.categories) || orphaned(k, STATUS_PREFIX, doc.todos) || orphaned(k, PARENT_PREFIX, doc.todos));
+    const owners = [
+      [EDIT_DRAFT_PREFIX, doc.todos],
+      [SPLIT_DRAFT_PREFIX, doc.todos],
+      [STATUS_PREFIX, doc.todos],
+      [PARENT_PREFIX, doc.todos],
+      [CATEGORY_EDIT_DRAFT_PREFIX, doc.categories],
+    ];
+    const stale = [...doc.cells.keys()].filter((key) =>
+      owners.some(([prefix, records]) => key.startsWith(prefix) && !records.has(key.slice(prefix.length))));
     if (stale.length) {
       const cells = new Map(doc.cells);
       for (const key of stale) cells.delete(key);
@@ -1103,6 +1116,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 使っている間は、書き込みが待たされ、待っている間に閉じると失われる。こちらは誰も往復の間は使わないので、待たされない。
   // 版を上げて DB_NAME に置き場所を足すと、旧版のタブが開けなくなるため、分ける
   const TABS_DB_NAME = 'local-todo-tabs';
+  const tabCopyRange = () => IDBKeyRange.bound(TAB_KEYS, `${TAB_KEYS}\uffff`);
   const DB_TIMEOUT = 4000;
   const TABS_DB_TIMEOUT = 500;    // なくても保存はできるので、長く待たない
   let db = null;
@@ -1234,9 +1248,8 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
       const store = tx.objectStore(STORE);
-      const tabRange = IDBKeyRange.bound(TAB_KEYS, `${TAB_KEYS}\uffff`);
       const main = store.get('doc');
-      const copies = store.getAll(tabRange);
+      const copies = store.getAll(tabCopyRange());
       let pulled = false;
       let target;
       let corruptDbKey = '';
@@ -1266,7 +1279,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
           if (keepLocal) store.put(keepLocal.raw, keepLocal.key);
           target = doc;
           if (docText(target) !== main.result) store.put(docText(target), 'doc');
-          if (copies.result.length) store.delete(tabRange);
+          if (copies.result.length) store.delete(tabCopyRange());
         } catch {
           tx.abort();
         }
@@ -1328,7 +1341,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       const tx = db.transaction(STORE, 'readwrite');
       const store = tx.objectStore(STORE);
       const main = store.get('doc');
-      const copies = store.getAll(IDBKeyRange.bound(TAB_KEYS, `${TAB_KEYS}\uffff`));
+      const copies = store.getAll(tabCopyRange());
       const claim = store.get(claimKey);
       let result = null;
       claim.onsuccess = () => {
@@ -1468,15 +1481,22 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     render();
   }
 
+  // 保存先の片方だけが使えないときの案内。両方使えるときと、両方使えないとき(別の通知を出す)は空
+  function storeStatusText() {
+    if (localFailed === dbFailed) return '';
+    return localFailed
+      ? 'ブラウザの保存先のうち控え(localStorage)を使えないため、もう片方だけに保存しています。'
+      : 'ブラウザの保存先のうち1つ(IndexedDB)を使えないため、もう片方だけに保存しています。開き直すと TODO が表示されないことがあるため、JSON に書き出してください。';
+  }
+
   let retryTimer = 0;
   function updateStatus() {
     if (!ready) return;
-    const bothFailed = localFailed && dbFailed;
-    unsaved = bothFailed && !covered(doc, savedLocal, true) && !covered(doc, savedDb, true);
+    unsaved = localFailed && dbFailed && !covered(doc, savedLocal, true) && !covered(doc, savedDb, true);
     if (!unsaved) dismissed = null;
-    setNotice('save', unsaved && !(dismissed && covered(doc, dismissed, true)) ? '変更を保存できませんでした(容量不足、またはブラウザの設定で保存が無効です)。このページを閉じると変更が失われます。JSON に書き出してください。' : '');
-    const status = bothFailed || (!localFailed && !dbFailed) ? ''
-      : `ブラウザの保存先のうち${localFailed ? '控え(localStorage)' : '1つ(IndexedDB)'}を使えないため、もう片方だけに保存しています。${dbFailed ? '開き直すと TODO が表示されないことがあるため、JSON に書き出してください。' : ''}`;
+    const known = dismissed && covered(doc, dismissed, true);
+    setNotice('save', unsaved && !known ? '変更を保存できませんでした(容量不足、またはブラウザの設定で保存が無効です)。このページを閉じると変更が失われます。JSON に書き出してください。' : '');
+    const status = storeStatusText();
     if (status !== storeStatus) {
       storeStatus = status;
       whenReleased(() => {
@@ -1576,6 +1596,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // ---- 入力途中の下書き ----
 
+  // read は、保存する内容がなければ null を返す。ほかの項目は drafts の説明を参照
+  function registerDraft(key, entry) {
+    drafts.set(key, { shown: null, dirty: false, touched: false, ...entry });
+  }
+
   function touchDraft(key) {
     const d = drafts.get(key);
     if (!d) return;
@@ -1671,14 +1696,21 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return value.title || !dueIsDefault || value.priority !== 'mid' || value.categories.length || value.memo ? value : null;
   }
 
+  function fillAddForm(fields) {
+    $('add-title').value = fields.title ?? '';
+    dueIsDefault = fields.dueDefault === true;
+    $('add-due').value = fields.due ?? '';
+    updateDefaultDue();
+    $('add-priority').value = fields.priority ?? 'mid';
+    addPicker.set(fields.categories ?? []);
+    $('add-memo').value = fields.memo ?? '';
+  }
+
   function restoreDrafts() {
-    drafts.set(ADD_DRAFT_KEY, { read: readAddDraft, reset: resetAddForm, shown: null, dirty: false, touched: false });
-    drafts.set(CATEGORY_ADD_DRAFT_KEY, {
+    registerDraft(ADD_DRAFT_KEY, { read: readAddDraft, reset: resetAddForm });
+    registerDraft(CATEGORY_ADD_DRAFT_KEY, {
       read: () => ($('category-name').value ? { name: $('category-name').value } : null),
       reset: () => $('category-form').reset(),
-      shown: null,
-      dirty: false,
-      touched: false,
     });
     updateDefaultDue();
     let restored = false;
@@ -1694,13 +1726,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       }
       const shown = JSON.stringify(v);
       if (key === ADD_DRAFT_KEY) {
-        $('add-title').value = fields.title ?? '';
-        dueIsDefault = fields.dueDefault === true;
-        $('add-due').value = fields.due ?? '';
-        updateDefaultDue();
-        $('add-priority').value = fields.priority ?? 'mid';
-        addPicker.set(fields.categories ?? []);
-        $('add-memo').value = fields.memo ?? '';
+        fillAddForm(fields);
         drafts.get(key).shown = shown;
       } else if (key === CATEGORY_ADD_DRAFT_KEY) {
         $('category-name').value = fields.name ?? '';
@@ -1745,11 +1771,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     if (typeof value('category') === 'string') settings.category = value('category');
   }
 
-  function saveSettings() {
+  // settings を変えた後に呼び、保存して表示に反映する
+  function applySettings() {
     for (const [name, value] of Object.entries(settings)) {
       if (doc.cells.get(`settings:${name}`)?.v !== value) setCell(`settings:${name}`, value);
     }
     save();
+    render();
   }
 
   // カテゴリの絞り込みで選んでいるもの('none' と 'id:<カテゴリ ID>')。空なら絞り込まない。
@@ -1760,8 +1788,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   function setCategoryFilter(keys) {
     settings.category = joinCategoryFilter(keys);
-    saveSettings();
-    render();
+    applySettings();
   }
 
   // ---- 通知 ----
@@ -1803,7 +1830,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   window.addEventListener('blur', () => { waitLimit = 0; release(); }); // 入力欄の blur は対象にしない
   // 離したことが届かなかった場合は、ボタンを押していないマウスの動きかキー操作で気付く。長押しの途中で通知が重ならないよう、時間では区切らない
   window.addEventListener('pointermove', (e) => { if (pressing && e.pointerType === 'mouse' && e.buttons === 0) release(); }, true);
-  window.addEventListener('keydown', (e) => { if (pressing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) release(); }, true);
+  window.addEventListener('keydown', (e) => { if (pressing && !isModifierKey(e)) release(); }, true);
 
   // 通知の高さの分だけ下に余白を足し、最後までスクロールすれば隠れないようにする
   new ResizeObserver(([entry]) => {
@@ -1826,7 +1853,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     close.addEventListener('click', () => {
       if (key === 'save') dismissed = doc;
       setNotice(key, '');
-      heading.focus({ preventScroll: true });
+      focusHeading();
     });
     const node = el('div', { className: action?.className ?? 'notice' }, el('p', { textContent: text }));
     if (action) {
@@ -1847,33 +1874,49 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   const normalize = (s) => s.normalize('NFKC').toLowerCase();
 
-  // 表示する TODO を上からの順に返す。子は親のすぐ後に並べる。親が表示されない子は、ほかの TODO と同じ段に並べる
-  function visibleTodos() {
+  const FILTER_TESTS = {
+    all: () => true,
+    open: (t) => !t.done,
+    'status-open': (t) => t.status === 'open',
+    inprogress: (t) => t.status === 'inprogress',
+    done: (t) => t.done,
+    overdue: isOverdue,
+  };
+
+  // 状態、カテゴリ、検索の条件にすべて合う TODO かを調べる関数を返す
+  function currentMatcher() {
     const words = normalize($('search').value).split(/\s+/).filter(Boolean);
-    const today = dateString(new Date());
+    const today = currentDate();
     const chosen = categoryFilter();
-    const matches = (t) => {
-      if (settings.filter === 'open' && t.done) return false;
-      if (settings.filter === 'done' && !t.done) return false;
-      if (settings.filter === 'status-open' && t.status !== 'open') return false;
-      if (settings.filter === 'inprogress' && t.status !== 'inprogress') return false;
-      if (settings.filter === 'overdue' && !isOverdue(t, today)) return false;
-      if (chosen.length && !chosen.some((key) => (key === 'none' ? !t.categories.length : t.categories.includes(key.slice(3))))) return false;
+    const inCategory = (t, key) => (key === 'none' ? !t.categories.length : t.categories.includes(key.slice(3)));
+    return (t) => {
+      if (!FILTER_TESTS[settings.filter](t, today)) return false;
+      if (chosen.length && !chosen.some((key) => inCategory(t, key))) return false;
       const text = normalize(`${t.title}\n${t.memo}`);
       return words.every((w) => text.includes(w));
     };
-    // 編集中の行は、条件から外れたり他のタブで削除されたりしても入力を失わないよう残す
-    const known = new Set(todos.map((t) => t.id));
-    const orphans = [...editing.values()].filter((t) => !known.has(t.id));
+  }
+
+  // 選んだ並び順で比べる関数を返す
+  function currentComparer() {
     const order = new Map(todos.map((t, i) => [t.id, i]));
     const byCreated = (a, b) => b.createdAt - a.createdAt || (order.get(b.id) ?? -1) - (order.get(a.id) ?? -1);
     const byDue = (a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99');
     const byPriority = (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
-    const compare = {
+    return {
       created: byCreated,
       due: (a, b) => byDue(a, b) || byPriority(a, b) || byCreated(a, b),
       priority: (a, b) => byPriority(a, b) || byDue(a, b) || byCreated(a, b),
     }[settings.sort];
+  }
+
+  // 表示する TODO を上からの順に返す。子は親のすぐ後に並べる。親が表示されない子は、ほかの TODO と同じ段に並べる
+  function visibleTodos() {
+    const matches = currentMatcher();
+    const compare = currentComparer();
+    // 編集中の行は、条件から外れたり他のタブで削除されたりしても入力を失わないよう残す
+    const known = new Set(todos.map((t) => t.id));
+    const orphans = [...editing.values()].filter((t) => !known.has(t.id));
     const placed = (t) => (held.has(t.id) ? { ...t, ...held.get(t.id) } : t);
     const done = (t) => held.get(t.id)?.done ?? t.done;
     const shown = [...todos.filter((t) => editing.has(t.id) || matches(placed(t))), ...orphans]
@@ -1887,7 +1930,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 子が未完了に戻れば、親を自動で close にする前の状態に戻す
   const closedFrom = new Map();   // 自動で close にした親の ID -> その前の状態
   function followChild(child) {
-    const parent = todos.find((t) => t.id === child.parent);
+    const parent = findTodo(child.parent);
     if (!parent || parent.done === child.done) return '';
     if (child.done && todos.some((t) => t.parent === parent.id && !t.done)) return '';
     const status = child.done ? 'close' : closedFrom.get(parent.id) ?? 'open';
@@ -1902,7 +1945,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     let status = '';
     let followed = '';
     commit(() => {
-      const t = todos.find((x) => x.id === id);
+      const t = findTodo(id);
       if (!t) return;
       status = STATUSES[(STATUSES.indexOf(t.status) + by + STATUSES.length) % STATUSES.length];
       const wasDone = t.done;
@@ -1990,7 +2033,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   });
   window.addEventListener('blur', endHold);
   window.addEventListener('keydown', (e) => {
-    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    if (isModifierKey(e)) return;
     pointer.fresh = false;
     leaveSpot();
   }, true);
@@ -2013,7 +2056,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const { left, top, right, bottom } = rows.get(id).status.node.getBoundingClientRect();
     const margin = touch ? 12 : 0;
     spot = { id, rect: { left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin }, pressed: now, until: touch ? now + HOLD_TIME : Infinity };
-    const t = todos.find((x) => x.id === id);
+    const t = findTodo(id);
     // 親も一緒に変わって行が動くことがあるため、親も待たせる
     for (const x of todos) {
       if (t && (x === t || x.id === t.parent) && !held.has(x.id)) held.set(x.id, { status: x.status, done: x.done });
@@ -2179,44 +2222,100 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
 
   // family は { parent: 親の TODO, nested: 親のすぐ下に並べるか, total: 子の件数, closed: そのうち完了の件数 }
+  function updateRowFamily(row, { parent, nested, total, closed }) {
+    row.li.classList.toggle('child', nested);
+    row.parent.hidden = !parent;
+    row.parent.className = nested ? 'sr-only' : 'parent';
+    row.parent.textContent = parent ? `親: ${cutAt(parent.title, titleEnd(parent.title))}` : '';
+    row.progress.hidden = !total;
+    row.progress.textContent = total ? `子 ${closed}/${total} 完了` : '';
+    row.splitButton.hidden = !!parent; // 親子は2段まで
+  }
+
+  function updateRowDue(row, t, today) {
+    const [className, label] = isOverdue(t, today) ? ['overdue', '期限切れ']
+      : !t.done && t.due === today ? ['today', '今日が期限'] : ['', '期限'];
+    row.due.hidden = !t.due;
+    row.due.className = className;
+    row.due.textContent = t.due ? `${label}: ${formatDate(t.due)}` : '';
+  }
+
+  // 中身が同じなら作り直さず、押したタグのフォーカスを保つ
+  function updateRowTags(row, t) {
+    const chosen = categories.filter((c) => t.categories.includes(c.id));
+    const tagsKey = JSON.stringify(chosen.map((c) => [c.id, c.name, c.color]));
+    if (row.tagsKey === tagsKey) return;
+    row.tagsKey = tagsKey;
+    row.tags.replaceChildren(...(chosen.length
+      ? [el('span', { className: 'sr-only', textContent: 'カテゴリ: ' }), ...chosen.flatMap((c) => [createFilterTag(c), ' '])]
+      : [el('span', { className: 'hint', textContent: 'カテゴリなし' })]));
+  }
+
   function updateRow(row, t, today, family) {
     row.li.classList.toggle('done', t.done);
     row.status.node.dataset.status = t.status;
     row.status.text.textContent = STATUS_LABELS[t.status];
     const end = titleEnd(t.title);
     const title = cutAt(t.title, end);
-    row.status.node.setAttribute('aria-label', `状態 ${STATUS_LABELS[t.status]}: ${title}`);
     setLinkedText(row.title, t.title, end);
-    row.li.classList.toggle('child', family.nested);
-    row.parent.hidden = !family.parent;
-    row.parent.className = family.nested ? 'sr-only' : 'parent';
-    row.parent.textContent = family.parent ? `親: ${cutAt(family.parent.title, titleEnd(family.parent.title))}` : '';
-    row.progress.hidden = !family.total;
-    row.progress.textContent = family.total ? `子 ${family.closed}/${family.total} 完了` : '';
-    row.splitButton.hidden = !!family.parent; // 親子は2段まで
+    updateRowFamily(row, family);
     row.priority.textContent = `優先度: ${PRIORITIES[t.priority]}`;
     row.priority.className = t.priority === 'high' && !t.done ? 'high' : '';
-    const overdue = isOverdue(t, today);
-    const dueToday = !t.done && t.due === today;
-    row.due.hidden = !t.due;
-    row.due.className = overdue ? 'overdue' : dueToday ? 'today' : '';
-    row.due.textContent = t.due
-      ? `${overdue ? '期限切れ' : dueToday ? '今日が期限' : '期限'}: ${formatDate(t.due)}`
-      : '';
-    const chosen = categories.filter((c) => t.categories.includes(c.id));
-    // 中身が同じなら作り直さず、押したタグのフォーカスを保つ
-    const tagsKey = JSON.stringify(chosen.map((c) => [c.id, c.name, c.color]));
-    if (row.tagsKey !== tagsKey) row.tags.replaceChildren(...(chosen.length
-      ? [el('span', { className: 'sr-only', textContent: 'カテゴリ: ' }), ...chosen.flatMap((c) => [createFilterTag(c), ' '])]
-      : [el('span', { className: 'hint', textContent: 'カテゴリなし' })]));
-    row.tagsKey = tagsKey;
+    updateRowDue(row, t, today);
+    updateRowTags(row, t);
     row.followTodo?.(t);
     row.memo.hidden = !t.memo.trim();
     setLinkedText(row.memo, t.memo);
+    row.status.node.setAttribute('aria-label', `状態 ${STATUS_LABELS[t.status]}: ${title}`);
     row.editButton.setAttribute('aria-label', `編集: ${title}`);
     row.splitButton.setAttribute('aria-label', `分割: ${title}`);
     row.deleteButton.setAttribute('aria-label', `削除: ${title}`);
     row.view.hidden = editing.has(t.id);
+  }
+
+  // 親の ID -> { total, closed }。絞り込みで表示していない子も数える
+  function countChildren() {
+    const counts = new Map();
+    for (const t of todos) {
+      if (!t.parent) continue;
+      const { total = 0, closed = 0 } = counts.get(t.parent) ?? {};
+      counts.set(t.parent, { total: total + 1, closed: closed + t.done });
+    }
+    return counts;
+  }
+
+  // ヘッダの件数と、一括削除のボタン
+  function renderCounts(today) {
+    const openCount = todos.filter((t) => !t.done).length;
+    const doneCount = todos.length - openCount;
+    const overdueCount = todos.filter((t) => isOverdue(t, today)).length;
+    const labels = { open: `未完了 ${openCount}件`, done: `完了 ${doneCount}件`, overdue: `期限切れ ${overdueCount}件` };
+    for (const button of $('count').querySelectorAll('button')) {
+      button.textContent = labels[button.dataset.filter];
+      button.setAttribute('aria-pressed', settings.filter === button.dataset.filter);
+    }
+    $('count').querySelector('[data-filter="overdue"]').classList.toggle('alert', overdueCount > 0);
+    $('clear-done').textContent = `完了済みを一括削除(${doneCount}件)`;
+    $('clear-done').disabled = doneCount === 0;
+  }
+
+  // 行の移動や削除で外れたフォーカスを戻す。active は描き直す前にフォーカスしていた、行 id の中の要素
+  function restoreRowFocus(active, id, previousIds) {
+    if (active.isConnected) {
+      active.focus({ preventScroll: true });
+      return;
+    }
+    const row = rows.get(id);
+    if (row && !row.form) {
+      // 他のタブの変更でリンクやタグが作り直された
+      const same = (n) => n.tagName === active.tagName
+        && (n.tagName === 'A' ? n.href === active.href : n.dataset.category === active.dataset.category);
+      const target = [...row.view.querySelectorAll('a, button.tag')].find(same) ?? row.status.node;
+      target.focus({ preventScroll: true });
+      return;
+    }
+    const at = previousIds.indexOf(id);
+    focusRow([...previousIds.slice(at + 1), ...previousIds.slice(0, at).reverse()].find((x) => rows.has(x)));
   }
 
   function render() {
@@ -2236,17 +2335,12 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const activeId = active?.closest('.item')?.dataset.id;
     const previousIds = visibleIds;
     const items = visibleTodos();
-    const today = dateString(new Date());
+    const today = currentDate();
     renderedDay = today;
     visibleIds = items.map((t) => t.id);
     const keep = new Set(visibleIds);
     const byId = new Map(todos.map((t) => [t.id, t]));
-    const childCounts = new Map(); // 親の ID -> { total, closed }。絞り込みで表示していない子も数える
-    for (const t of todos) {
-      if (!t.parent) continue;
-      const { total = 0, closed = 0 } = childCounts.get(t.parent) ?? {};
-      childCounts.set(t.parent, { total: total + 1, closed: closed + t.done });
-    }
+    const childCounts = countChildren();
 
     for (const [id, row] of rows) {
       if (!keep.has(id)) {
@@ -2264,37 +2358,12 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] ?? null);
     });
 
-    const openCount = todos.filter((t) => !t.done).length;
-    const doneCount = todos.length - openCount;
-    const overdueCount = todos.filter((t) => isOverdue(t, today)).length;
-    const labels = { open: `未完了 ${openCount}件`, done: `完了 ${doneCount}件`, overdue: `期限切れ ${overdueCount}件` };
-    for (const button of $('count').querySelectorAll('button')) {
-      button.textContent = labels[button.dataset.filter];
-      button.setAttribute('aria-pressed', settings.filter === button.dataset.filter);
-    }
-    $('count').querySelector('[data-filter="overdue"]').classList.toggle('alert', overdueCount > 0);
-    $('clear-done').textContent = `完了済みを一括削除(${doneCount}件)`;
-    $('clear-done').disabled = doneCount === 0;
+    renderCounts(today);
     list.hidden = items.length === 0;
     $('empty').hidden = items.length > 0;
     $('empty').textContent = todos.length ? '条件に一致する TODO はありません。' : 'TODO はまだありません。';
 
-    // 行の移動や削除で外れたフォーカスを戻す
-    if (activeId !== undefined && document.activeElement !== active) {
-      if (active.isConnected) {
-        active.focus({ preventScroll: true });
-      } else if (keep.has(activeId) && !rows.get(activeId).form) {
-        // 他のタブの変更でリンクやタグが作り直された
-        const row = rows.get(activeId);
-        const link = [...row.view.querySelectorAll('a, button.tag')].find((n) => n.tagName === active.tagName
-          && (n.tagName === 'A' ? n.href === active.href : n.dataset.category === active.dataset.category));
-        (link ?? row.status.node).focus({ preventScroll: true });
-      } else {
-        const at = previousIds.indexOf(activeId);
-        const near = [...previousIds.slice(at + 1), ...previousIds.slice(0, at).reverse()].find((id) => keep.has(id));
-        focusRow(near);
-      }
-    }
+    if (activeId !== undefined && document.activeElement !== active) restoreRowFocus(active, activeId, previousIds);
   }
 
   function focusRow(id) {
@@ -2329,6 +2398,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     return { node, input, name };
   }
 
+  function updateOption(option, c) {
+    option.name.textContent = c.name;
+    option.node.dataset.color = c.color;
+  }
+
   // カテゴリごとの要素を現在の一覧に合わせる。既存の要素を使い回してフォーカスを保つ
   function syncCategoryNodes(parent, map, create, update, fallback) {
     const active = document.activeElement;
@@ -2358,10 +2432,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const hint = el('p', { className: 'hint', textContent: 'まだありません。「カテゴリの管理」で追加できます。' });
     const node = el('fieldset', { className: 'picker', tabIndex: -1 }, el('legend', { textContent: 'カテゴリ(複数選択可)' }), options, hint);
     const update = () => {
-      syncCategoryNodes(options, map, (c) => createOption('checkbox', c.name, c.color), (item, c) => {
-        item.name.textContent = c.name;
-        item.node.dataset.color = c.color;
-      }, node);
+      syncCategoryNodes(options, map, (c) => createOption('checkbox', c.name, c.color), updateOption, node);
       hint.hidden = categories.length > 0;
     };
     update();
@@ -2397,8 +2468,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function renderCategoryFilter() {
     const chosen = categoryFilter();
     syncCategoryNodes($('category-filter-options'), filterOptions, (c) => createFilterOption(`id:${c.id}`, c.name, c.color), (item, c) => {
-      item.name.textContent = c.name;
-      item.node.dataset.color = c.color;
+      updateOption(item, c);
       item.input.checked = chosen.includes(item.input.value);
     }, noCategoryOption.input);
     noCategoryOption.input.checked = chosen.includes('none');
@@ -2415,7 +2485,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     renderCategoryFilter();
 
     for (const [id, row] of categoryRows) {
-      if (row.form && !categories.some((c) => c.id === id)) {
+      if (row.form && !findCategory(id)) {
         drafts.delete(CATEGORY_EDIT_DRAFT_PREFIX + id);
         say('編集中のカテゴリは削除されました。');
       }
@@ -2456,7 +2526,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       lastMove = null; // キーボードなど。フォーカスは動かしたカテゴリに付いていく
     } else {
       const repeated = lastMove && e.timeStamp - lastMove.at < MOVE_REPEAT && Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) < 12;
-      if (repeated && categories.some((c) => c.id === lastMove.id)) id = lastMove.id;
+      if (repeated && findCategory(lastMove.id)) id = lastMove.id;
       lastMove = { id, x: e.clientX, y: e.clientY, at: e.timeStamp };
     }
     let text = '';
@@ -2500,11 +2570,10 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   function startCategoryEdit(id, draft) {
     const row = categoryRows.get(id);
     const draftKey = CATEGORY_EDIT_DRAFT_PREFIX + id;
-    const { name: initialName, color: initialColor } = categories.find((c) => c.id === id);
+    const { name: initialName, color: initialColor } = findCategory(id);
     const n = ++uid;
     const input = el('input', { type: 'text', value: draft?.fields.name ?? initialName });
-    const error = el('p', { className: 'error', id: `category-error-${n}` });
-    error.setAttribute('role', 'alert');
+    const error = createErrorNode(`category-error-${n}`);
     input.setAttribute('aria-required', 'true');
     input.setAttribute('aria-describedby', error.id);
     const radios = Object.entries(COLORS).map(([color, label]) => {
@@ -2528,7 +2597,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       if (color !== initialColor) changes.color = color;
       return Object.keys(changes).length ? changes : null;
     };
-    drafts.set(draftKey, { read, form, dismiss: () => close(form.contains(document.activeElement)), shown: draft ? draft.shown : null, dirty: false, touched: false });
+    registerDraft(draftKey, { read, form, dismiss: () => close(form.contains(document.activeElement)), shown: draft?.shown ?? null });
     form.addEventListener('input', () => touchDraft(draftKey));
 
     const close = (moveFocus = true) => {
@@ -2553,7 +2622,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       }
       close();
       commit(() => {
-        const current = categories.find((c) => c.id === id);
+        const current = findCategory(id);
         if (current) Object.assign(current, changes);
       });
       say('カテゴリの変更を保存しました。');
@@ -2563,12 +2632,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       save();
     };
     cancel.addEventListener('click', discard);
-    form.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !isImeKey(e)) {
-        e.preventDefault();
-        discard();
-      }
-    });
+    discardOnEscape(form, discard);
     row.form = form;
     row.view.hidden = true;
     row.node.append(form);
@@ -2633,6 +2697,21 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     form.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && isImeKey(e) && e.target.tagName === 'INPUT') e.preventDefault();
     });
+  }
+
+  // 変換の取り消しではない Escape で discard を呼ぶ
+  function discardOnEscape(form, discard) {
+    form.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || isImeKey(e)) return;
+      e.preventDefault();
+      discard();
+    });
+  }
+
+  function createErrorNode(id) {
+    const node = el('p', { className: 'error', id });
+    node.setAttribute('role', 'alert');
+    return node;
   }
 
   function newId() {
@@ -2719,7 +2798,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   let splitting = null;           // 分割の入力画面で開いている TODO { original, key }
 
   function openSplitDialog(id) {
-    const original = todos.find((t) => t.id === id);
+    const original = findTodo(id);
     if (!original || original.parent || splitDialog.open) return;
     endSplit();
     const key = SPLIT_DRAFT_PREFIX + id;
@@ -2727,7 +2806,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     const text = isObject(saved) && typeof saved.text === 'string' ? saved.text : '';
     splitting = { original: { ...original }, key };
     splitLines.value = text;
-    drafts.set(key, {
+    registerDraft(key, {
       read: () => (splitLines.value.trim() ? { text: splitLines.value } : null),
       form: splitForm,
       dismiss: () => {
@@ -2735,8 +2814,6 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
         splitDialog.close();
       },
       shown: text ? JSON.stringify(saved) : null,
-      dirty: false,
-      touched: false,
     });
     $('split-title').textContent = cutAt(original.title, titleEnd(original.title));
     $('split-error').textContent = '';
@@ -2783,7 +2860,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     dropDraft(key);
     commit(() => {
       // 開いている間に別のタブで変わっていれば、新しい内容を引き継ぐ。削除されていれば、開いたときの内容を使う
-      const current = todos.find((t) => t.id === original.id);
+      const current = findTodo(original.id);
       const { due, priority, categories: chosen } = current ?? original;
       todos.push(...added.map((t) => ({ ...t, due, priority, categories: chosen, parent: current ? original.id : '' })));
     });
@@ -2796,14 +2873,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
 
   // draft は復元する入力途中の内容({ fields, shown })
   function startEdit(id, draft) {
-    const t = todos.find((x) => x.id === id);
+    const t = findTodo(id);
     if (!t || editing.has(id)) return;
     editing.set(id, { ...t });
     render();
     const row = rows.get(id);
 
-    const error = el('p', { className: 'error', id: `edit-error-${++uid}` });
-    error.setAttribute('role', 'alert');
+    const error = createErrorNode(`edit-error-${++uid}`);
     const title = el('input', { type: 'text' });
     title.setAttribute('aria-required', 'true');
     const due = el('input', { type: 'date', max: '9999-12-31' });
@@ -2844,7 +2920,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       const { categoriesAdded = [], categoriesRemoved = [] } = draft.fields;
       picker.set([...initialCategories.filter((c) => !categoriesRemoved.includes(c)), ...categoriesAdded]);
     }
-    drafts.set(draftKey, {
+    registerDraft(draftKey, {
       read: () => {
         const changes = changedFields();
         const chosen = picker.value();
@@ -2856,9 +2932,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       },
       form,
       dismiss: () => close(form.contains(document.activeElement)),
-      shown: draft ? draft.shown : null,
-      dirty: false,
-      touched: false,
+      shown: draft?.shown ?? null,
     });
 
     // カテゴリの増減を選択肢に反映し、触れていない選択肢は TODO の現在の内容に合わせる
@@ -2891,7 +2965,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       const chosen = picker.value();
       close();
       commit(() => {
-        let current = todos.find((x) => x.id === id);
+        let current = findTodo(id);
         if (!current) {
           current = { ...original };
           todos.push(current);
@@ -2906,12 +2980,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       render();
     };
     cancel.addEventListener('click', discard);
-    form.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !isImeKey(e)) {
-        e.preventDefault();
-        discard();
-      }
-    });
+    discardOnEscape(form, discard);
 
     row.form = form;
     row.li.append(form);
@@ -2983,7 +3052,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   $('undo-close').addEventListener('click', () => {
     undoStack.length = 0;
     renderUndo();
-    heading.focus({ preventScroll: true });
+    focusHeading();
   });
   $('clear-done').addEventListener('click', (e) => {
     // 一番下の行が消えると、このボタンが同じ場所に上がってくる。行のボタンを続けて押した2回目では削除しない
@@ -3030,7 +3099,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     absorb({ ...incoming, cells: new Map(marks) });
     save();
     render();
-    const now = viewOf(doc);
+    say(importSummary(incoming, was, viewOf(doc)));
+  }
+
+  // was と now は、読み込む前と後の viewOf の結果
+  function importSummary(incoming, was, now) {
     // カテゴリの並べ替えだけなら、TODO は「変化なし」と数える
     const text = (t) => JSON.stringify({ ...t, categories: [...t.categories].sort() });
     const [before, after] = [was.todos, now.todos].map((list) => new Map(list.map((t) => [t.id, text(t)])));
@@ -3046,57 +3119,11 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       removed && `この端末から削除 ${removed}件`,
       newCategories && `カテゴリの追加 ${newCategories}件`,
     ].filter(Boolean).map((s) => `、${s}`).join('');
-    say(`${incoming.todos.size}件を読み込みました(新規 ${count.added}件、更新 ${count.updated}件、変化なし ${count.same}件${extra})。`);
+    return `${incoming.todos.size}件を読み込みました(新規 ${count.added}件、更新 ${count.updated}件、変化なし ${count.same}件${extra})。`;
   }
 
-  // ダウンロードを始める。ブラウザに止められても検知できないため、true は完了を意味しない
-  function downloadJson(text, name) {
-    try {
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-      const link = el('a', { href: url, download: name });
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  $('export').addEventListener('click', () => {
-    const started = downloadJson(backupText(doc), `todo-backup-${dateString(new Date())}.json`);
-    say(started ? `${todos.length}件を書き出しました。` : '書き出せませんでした。');
-  });
-
-  $('import').addEventListener('click', () => $('import-file').click());
-  $('import-file').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    setNotice('import', '');
-    say('');
-    let text;
-    try {
-      text = await file.text();
-    } catch {
-      setNotice('import', 'ファイルを開けませんでした。既存の TODO は変更していません。');
-      return;
-    } finally {
-      e.target.value = '';
-    }
-    // 番号付きでも問題があるファイルは、下の parseData に拒否させる
-    const parsed = parseDoc(text);
-    if (parsed.stamped && !parsed.problems.length) {
-      importDoc(parsed.doc);
-      return;
-    }
-    // 番号のない旧形式(1.3.0 以前)は、読み込んだ内容で上書きする
-    const { items, categories: incoming, problems, legacy, sources } = parseData(text);
-    if (problems.length) {
-      const more = problems.length > 1 ? `(ほか${problems.length - 1}件の問題)` : '';
-      setNotice('import', `読み込めませんでした。${problems[0]}${more}。既存の TODO は変更していません。`);
-      return;
-    }
+  // 更新番号のない旧形式(1.3.0 以前)を、読み込んだ内容で上書きする。引数は parseData の結果
+  function importLegacy(items, incoming, legacy, sources) {
     let updated = 0;
     let added = 0;
     commit(() => {
@@ -3125,15 +3152,67 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
       todos = mergeById(todos, items);
     });
     say(`${items.length}件を読み込みました(新規 ${items.length - updated}件、上書き ${updated}件${added ? `、カテゴリの追加 ${added}件` : ''})。`);
+  }
+
+  // ダウンロードを始める。ブラウザに止められても検知できないため、true は完了を意味しない
+  function downloadJson(text, name) {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const link = el('a', { href: url, download: name });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  $('export').addEventListener('click', () => {
+    const started = downloadJson(backupText(doc), `todo-backup-${currentDate()}.json`);
+    say(started ? `${todos.length}件を書き出しました。` : '書き出せませんでした。');
+  });
+
+  $('import').addEventListener('click', () => $('import-file').click());
+  $('import-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setNotice('import', '');
+    say('');
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      setNotice('import', 'ファイルを開けませんでした。既存の TODO は変更していません。');
+      return;
+    } finally {
+      e.target.value = '';
+    }
+    // 番号付きでも問題があるファイルは、下の parseData に拒否させる
+    const parsed = parseDoc(text);
+    if (parsed.stamped && !parsed.problems.length) {
+      importDoc(parsed.doc);
+      return;
+    }
+    const { items, categories: incoming, problems, legacy, sources } = parseData(text);
+    if (problems.length) {
+      const more = problems.length > 1 ? `(ほか${problems.length - 1}件の問題)` : '';
+      setNotice('import', `読み込めませんでした。${problems[0]}${more}。既存の TODO は変更していません。`);
+      return;
+    }
+    importLegacy(items, incoming, legacy, sources);
   });
 
   // ---- 絞り込み、並び順、その他のイベント ----
 
+  const checkFilterRadio = () => {
+    document.querySelector(`input[name="filter"][value="${settings.filter}"]`).checked = true;
+  };
   const setFilter = (value) => {
     settings.filter = value;
-    document.querySelector(`input[name="filter"][value="${value}"]`).checked = true;
-    saveSettings();
-    render();
+    checkFilterRadio();
+    applySettings();
   };
   for (const radio of document.querySelectorAll('input[name="filter"]')) {
     radio.addEventListener('change', () => setFilter(radio.value));
@@ -3144,14 +3223,13 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   }
   $('sort').addEventListener('change', (e) => {
     settings.sort = e.target.value;
-    saveSettings();
-    render();
+    applySettings();
   });
   $('search').addEventListener('input', render);
 
   $('store-close').addEventListener('click', () => {
     $('store-notice').hidden = true;
-    heading.focus({ preventScroll: true });
+    focusHeading();
   });
 
   document.addEventListener('compositionstart', () => { composing = true; });
@@ -3179,7 +3257,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
   // 開いたまま日付が変わったら、期限の表示と追加欄の期限の初期値を更新する
   const refreshDay = () => {
     updateDefaultDue();
-    if (!document.hidden && dateString(new Date()) !== renderedDay) render();
+    if (!document.hidden && currentDate() !== renderedDay) render();
   };
   setInterval(refreshDay, 30000);
   document.addEventListener('visibilitychange', () => {
@@ -3230,44 +3308,58 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     }
   }
 
+  function showUpdateInfo() {
+    setNotice('update-info', '新しい版があるかを、1日1回 GitHub に確かめます。そのとき IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。止めるには、下の「更新の確認」のチェックを外してください。', {
+      className: 'notice info',
+      label: '確認を止める',
+      run: () => {
+        setUpdateCheck(false);
+        setNotice('update-info', '');
+        focusHeading();
+      },
+    });
+  }
+
+  // 公開中の版番号を返す。応答が不正なら null を返し、通信の失敗と打ち切りでは例外を投げる
+  async function fetchLatestVersion(abort) {
+    const res = await fetch(UPDATE_URL, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: abort.signal });
+    if (!res.ok) return null;
+    const reader = res.body.getReader();
+    const chunks = [];
+    for (let size = 0, part; !(part = await reader.read()).done;) {
+      size += part.value.length;
+      if (size > 1024) {
+        abort.abort();
+        return null;
+      }
+      chunks.push(part.value);
+    }
+    const version = JSON.parse(await new Blob(chunks).text())?.version;
+    return typeof version === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version) ? version : null;
+  }
+
+  function isNewer(version) {
+    const mine = APP_VERSION.split('.').map(Number);
+    return version.split('.').map((n, i) => n - mine[i]).find((d) => d !== 0) > 0;
+  }
+
   // 失敗しても何も表示しない。初回は案内だけを出し、通信は次に開いたときから。
   // 保存先が両方使えないときは、案内や確認をしたことを残せず、開くたびに繰り返すため、どちらもしない
   async function checkForUpdate() {
     if (!updateOn() || (localFailed && dbFailed)) return;
     if (!doc.cells.get(INFORMED_CELL)?.v) {
-      if (!await claim(INFORMED_CELL, true)) return;
-      setNotice('update-info', '新しい版があるかを、1日1回 GitHub に確かめます。そのとき IP アドレス、時刻、ブラウザの種類などが GitHub に伝わります。止めるには、下の「更新の確認」のチェックを外してください。', {
-        className: 'notice info',
-        label: '確認を止める',
-        run: () => {
-          setUpdateCheck(false);
-          setNotice('update-info', '');
-          heading.focus({ preventScroll: true });
-        },
-      });
+      if (await claim(INFORMED_CELL, true)) showUpdateInfo();
       return;
     }
-    const today = dateString(new Date());
+    const today = currentDate();
     if (doc.cells.get(CHECKED_CELL)?.v === today || navigator.onLine === false) return;
     // 後から開いたタブが同じ日に重ねて確かめないよう、通信の前に記録する
     if (!await claim(CHECKED_CELL, today)) return;
     const abort = updateAbort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 5000);
     try {
-      const res = await fetch(UPDATE_URL, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: abort.signal });
-      if (!res.ok) return;
-      const reader = res.body.getReader();
-      const chunks = [];
-      for (let size = 0, part; !(part = await reader.read()).done;) {
-        size += part.value.length;
-        if (size > 1024) return abort.abort();
-        chunks.push(part.value);
-      }
-      const version = JSON.parse(await new Blob(chunks).text())?.version;
-      if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) return;
-      const mine = APP_VERSION.split('.').map(Number);
-      const diff = version.split('.').map((n, i) => n - mine[i]).find((d) => d !== 0);
-      if (diff > 0 && updateOn()) {
+      const version = await fetchLatestVersion(abort);
+      if (version && isNewer(version) && updateOn()) {
         setNotice('update-newer', `新しい版 ${version} があります(今の版は ${APP_VERSION})。変更点と更新の手順を確認してください。`, {
           className: 'notice info',
           label: '変更点を開く',
@@ -3320,7 +3412,7 @@ footer { margin-top: 28px; font-size: .875rem; font-variant-ligatures: none; col
     ready = true;
     loadSettings();
     refresh();
-    document.querySelector(`input[name="filter"][value="${settings.filter}"]`).checked = true;
+    checkFilterRadio();
     $('sort').value = settings.sort;
     if (corrupt?.kept) noteCorruption(corrupt.kept, corrupt.key);
     else if (corrupt) setNotice('load', '保存データの一部または全部が壊れています。退避にも失敗したため、元のデータを残したまま保存を止めています。必要な内容は JSON に書き出してください。');
